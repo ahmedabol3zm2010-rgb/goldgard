@@ -36,7 +36,7 @@ class PriceCollector(
     companion object {
         private const val TAG = "PriceCollector"
         private const val MAX_RETRIES = 1
-        private const val CACHE_VALIDITY_MS = 5_000L // clientRefreshIntervalSeconds = 5
+        private const val CACHE_VALIDITY_MS = 60_000L // كاش دقيقة واحدة
     }
 
     /**
@@ -65,7 +65,7 @@ class PriceCollector(
         while (attempt <= MAX_RETRIES) {
             attempt++
             try {
-                val response = api.fetchLatestPricesFromBackend(backendUrl)
+                val response = api.fetchLatestPricesFromBackend(backendUrl, forceRefresh = forceRefresh)
                 val latency = System.currentTimeMillis() - startTime
 
                 if (response.isSuccessful) {

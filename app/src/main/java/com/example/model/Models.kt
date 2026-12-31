@@ -183,15 +183,15 @@ data class BullionItem(
 )
 
 data class GoldPriceResponse(
-    val source: String = "مصدر لحظي عالمي",
-    val sourceType: String = "live_global_formula",
+    val source: String = "جراماتي (gramaty.app)",
+    val sourceType: String = "gramaty_api",
     val metal: String = "XAU",
     val currency: String = "EGP",
     val timestamp: Long = System.currentTimeMillis(),
     val datetime: String = "",
     val lastUpdated: String = "",
     val lastChecked: String = "",
-    val status: String = "live", // "live", "unchanged", "cached", "stale", "unavailable", "anomaly"
+    val status: String = "offline", // "live", "unchanged", "cached", "offline", "stale", "unavailable", "anomaly"
     val dataAgeSeconds: Long = 0L,
     val ouncePrice: Double = 0.0,
     val ounceAsk: Double = 0.0,
@@ -209,16 +209,26 @@ data class GoldPriceResponse(
     val gram14: PricePair = PricePair(),
     val spread: KaratSpread = KaratSpread(),
     val isStale: Boolean = false,
+    val isOfflineFallback: Boolean = false,
     val error: String? = null,
-    val usdToEgpRate: Double = 51.85,
-    val usdBuyRate: Double = 51.85,
-    val usdSellRate: Double = 51.75,
-    val saghaUsdRate: Double = 51.70,
+    val usdToEgpRate: Double = 0.0,
+    val usdBuyRate: Double = 0.0,
+    val usdSellRate: Double = 0.0,
+    val saghaUsdRate: Double = 0.0,
     val goldPoundPrice: PricePair = PricePair(buy = gram21.buy * 8.0, sell = gram21.sell * 8.0),
     val isManualCalibration: Boolean = false,
     val bullionMarginPerGram: Double = 0.0,
     val manualP21: Double = 6340.0,
-    val manualUsdMid: Double = 52.25
+    val manualUsdMid: Double = 52.25,
+    val checkedAtIso: String = "",
+    val marketHoursOpen: String = "11:00",
+    val marketHoursClose: String = "23:59",
+    val marketHoursTimezone: String = "Africa/Cairo",
+    val isMarketOpen: Boolean? = null,
+    val session21kOpen: Double? = null,
+    val session21kHigh: Double? = null,
+    val session21kLow: Double? = null,
+    val sourceAttributionUrl: String = "https://gramaty.app/prices"
 ) {
     val ouncePriceUsd: Double get() = ouncePrice
     val lastUpdatedLocal: String get() = lastUpdated
@@ -315,7 +325,7 @@ data class MarketAdminSettings(
     val googleSheetUpdateIntervalMinutes: Int = 60,
     val lastGoogleSheetBuy21: Double = 6246.0,
     val lastGoogleSheetSell21: Double = 6208.5,
-    val lastGoogleSheetSyncTime: String = "2026-09-15 15:00",
+    val lastGoogleSheetSyncTime: String = "",
     val marketSellFactor: Double = 0.9972,
     val marketBuyFactor: Double = 1.0019,
     val bullionMarginPerGram: Double = 0.0,

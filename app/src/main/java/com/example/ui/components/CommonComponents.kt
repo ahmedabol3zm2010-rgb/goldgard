@@ -64,11 +64,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -103,7 +105,7 @@ import com.example.ui.theme.ZakatGradientBrush
 
 /**
  * خامسًا: الهيدر (AppHeader)
- * - شعار التطبيق (img_gold_shield_logo) واسم التطبيق "حارس الذهب".
+ * - شعار التطبيق (ic_gold_shield_foreground) واسم التطبيق "حارس الذهب".
  * - خلفية داكنة متناسقة في الوضع الليلي / فاتحة في النهاري.
  * - حواف دائرية.
  * - زر واضح للتبديل بين الوضع الليلي والنهاري (🌙 / ☀️) وزر الإعدادات والسجل.
@@ -148,19 +150,17 @@ fun AppHeader(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(GoldTheme.colors.surfaceElevated)
-                        .border(1.dp, GoldTheme.colors.goldPrimary.copy(alpha = 0.5f), RoundedCornerShape(9.dp)),
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF0C1524))
+                        .border(1.dp, GoldTheme.colors.goldPrimary.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.img_gold_shield_logo),
+                        painter = painterResource(id = R.drawable.ic_gold_shield_foreground),
                         contentDescription = "شعار درع حارس الذهب",
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(8.dp)),
-                        contentScale = ContentScale.Crop
+                        modifier = Modifier.size(30.dp),
+                        contentScale = ContentScale.Fit
                     )
                 }
 
@@ -247,21 +247,27 @@ fun DateConnectionBar(
     isOnline: Boolean,
     status: String,
     lastUpdatedText: String = "",
+    isOfflineFallback: Boolean = false,
+    isMarketOpen: Boolean? = null,
     onRefresh: (() -> Unit)? = null,
     isRefreshing: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val isOffline = !isOnline || isOfflineFallback ||
+        status == "connection_lost" || status == "offline" ||
+        status == "cached_failed" || status == "failed" || status == "anomaly"
+
     val (statusLabel, statusColor) = when {
-        !isOnline || status == "connection_lost" -> Pair("انقطع الاتصال", GoldTheme.colors.danger)
-        status == "live" -> Pair("متصل", GoldTheme.colors.success)
-        status == "stale" || status == "market_closed" -> Pair("السوق مغلق", GoldTheme.colors.warning)
-        status == "cached" || status == "cached_failed" -> Pair(if (lastUpdatedText.isNotEmpty()) "آخر تحديث: $lastUpdatedText" else "قديم", GoldTheme.colors.warning)
+        isOffline -> Pair("غير متصل — آخر سعر محفوظ", GoldTheme.colors.danger)
+        isMarketOpen == false || status == "closed" || status == "market_closed" -> Pair("السوق مغلق", GoldTheme.colors.warning)
+        isMarketOpen == true || status == "live" || status == "live_feed" -> Pair("السوق مفتوح", GoldTheme.colors.success)
+        status == "stale" || status == "cached" -> Pair("آخر سعر محفوظ", GoldTheme.colors.warning)
         else -> Pair("متصل", GoldTheme.colors.success)
     }
 
-    val displayDate = if (currentDateText.isNotBlank()) currentDateText else "السبت، 14 سبتمبر"
-    val displayTime = if (currentTimeOnlyText.isNotBlank()) currentTimeOnlyText else "11:15 ص"
-    val fullDateTime = "$displayDate - $displayTime"
+    val displayDate = currentDateText.ifBlank { "—" }
+    val displayTime = currentTimeOnlyText.ifBlank { "" }
+    val fullDateTime = if (displayTime.isNotBlank()) "$displayDate - $displayTime" else displayDate
 
     Box(
         modifier = modifier
@@ -529,27 +535,63 @@ fun MarketPricesSection(
 
         Spacer(modifier = Modifier.height(3.dp))
 
-        // بصمة الحالة: آخر تحديث
-        val lastUpdate = goldPriceResponse.lastUpdatedLocal.ifBlank { "الآن" }
+        val isOffline = goldPriceResponse.isOfflineFallback ||
+            goldPriceResponse.status == "offline" ||
+            goldPriceResponse.status == "cached_failed" ||
+            goldPriceResponse.status == "connection_lost" ||
+            goldPriceResponse.isStale
+        val lastUpdate = goldPriceResponse.lastUpdated.ifBlank {
+            goldPriceResponse.checkedAtIso
+        }.ifBlank { "—" }
 
-        if (goldPriceResponse.isStale || goldPriceResponse.status == "cached_failed") {
-            Text(
-                text = "🔴 غير حية — آخر تحديث: $lastUpdate",
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = GoldTheme.colors.danger
-            )
-        } else {
-            Text(
-                text = "آخر تحديث: $lastUpdate",
-                fontSize = 11.5.sp,
-                color = GoldTheme.colors.textSecondary
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isOffline) {
+                Text(
+                    text = if (goldPriceResponse.gram21.buy > 0.0) {
+                        "غير متصل — آخر سعر محفوظ ($lastUpdate)"
+                    } else {
+                        "غير متصل — لا يوجد سعر محفوظ"
+                    },
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = GoldTheme.colors.danger
+                )
+            } else {
+                Text(
+                    text = "آخر تحديث: $lastUpdate",
+                    fontSize = 11.5.sp,
+                    color = GoldTheme.colors.textSecondary
+                )
+
+                val marketOpen = goldPriceResponse.isMarketOpen
+                if (marketOpen != null) {
+                    val marketText = if (marketOpen) {
+                        "السوق مفتوح (${goldPriceResponse.marketHoursOpen}–${goldPriceResponse.marketHoursClose})"
+                    } else {
+                        "السوق مغلق (${goldPriceResponse.marketHoursOpen}–${goldPriceResponse.marketHoursClose})"
+                    }
+                    val marketColor = if (marketOpen) GoldTheme.colors.success else GoldTheme.colors.warning
+                    Text(
+                        text = marketText,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = marketColor,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(marketColor.copy(alpha = 0.12f))
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // بطاقات / جدول العيارات (24، 22، 21 ⭐، 18، 14)
+        // جدول العيارات (24، 22، 21 ⭐، 18، 14)
         GoldPriceTable(
             goldPriceResponse = goldPriceResponse,
             formatPrice = formatPrice
@@ -557,80 +599,93 @@ fun MarketPricesSection(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // بطاقة أسعار الدولار تحت جدول العيارات: سعر صرف الدولار ودولار الصاغة
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = GoldTheme.colors.surface),
-            border = BorderStroke(1.dp, GoldTheme.colors.borderColor),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        // تذييل المصدر (جراماتي) + بيانات جلسة عيار 21 + تنويه المصنعية
+        GramatySourceFooter(
+            goldPriceResponse = goldPriceResponse,
+            formatPrice = formatPrice
+        )
+
+        if (goldPriceResponse.usdBuyRate > 0.0 || goldPriceResponse.saghaUsdRate > 0.0) {
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // بطاقة أسعار الدولار تحت جدول العيارات (عند توفر البيانات فقط)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = GoldTheme.colors.surface),
+                border = BorderStroke(1.dp, GoldTheme.colors.borderColor),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
-                // سطر سعر صرف الدولار (شراء / بيع)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f, fill = false)
-                    ) {
-                        Text(text = "💵", fontSize = 13.sp)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "سعر صرف الدولار",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = GoldTheme.colors.textPrimary,
-                            maxLines = 1
-                        )
+                    if (goldPriceResponse.usdBuyRate > 0.0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f, fill = false)
+                            ) {
+                                Text(text = "💵", fontSize = 13.sp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "سعر صرف الدولار",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = GoldTheme.colors.textPrimary,
+                                    maxLines = 1
+                                )
+                            }
+                            Text(
+                                text = "شراء ${String.format(java.util.Locale.US, "%.2f", goldPriceResponse.usdBuyRate)} — بيع ${String.format(java.util.Locale.US, "%.2f", goldPriceResponse.usdSellRate)} ج.م",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GoldTheme.colors.goldPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
-                    Text(
-                        text = "شراء ${String.format(java.util.Locale.US, "%.2f", goldPriceResponse.usdBuyRate)} — بيع ${String.format(java.util.Locale.US, "%.2f", goldPriceResponse.usdSellRate)} ج.م",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = GoldTheme.colors.goldPrimary,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
 
-                HorizontalDivider(color = GoldTheme.colors.borderColor.copy(alpha = 0.5f), thickness = 0.5.dp)
-
-                // سطر سعر دولار الذهب في الصاغة
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f, fill = false)
-                    ) {
-                        Text(text = "⚖️", fontSize = 13.sp)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "سعر دولار الصاغة",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = GoldTheme.colors.textPrimary,
-                            maxLines = 1
-                        )
+                    if (goldPriceResponse.saghaUsdRate > 0.0) {
+                        if (goldPriceResponse.usdBuyRate > 0.0) {
+                            HorizontalDivider(color = GoldTheme.colors.borderColor.copy(alpha = 0.5f), thickness = 0.5.dp)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f, fill = false)
+                            ) {
+                                Text(text = "⚖️", fontSize = 13.sp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "سعر دولار الصاغة",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = GoldTheme.colors.textPrimary,
+                                    maxLines = 1
+                                )
+                            }
+                            Text(
+                                text = "${String.format(java.util.Locale.US, "%.2f", goldPriceResponse.saghaUsdRate)} ج.م",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GoldTheme.colors.goldPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
-                    Text(
-                        text = "${String.format(java.util.Locale.US, "%.2f", if (goldPriceResponse.saghaUsdRate > 0) goldPriceResponse.saghaUsdRate else 51.70)} ج.م",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = GoldTheme.colors.goldPrimary,
-                        maxLines = 1,
-                        softWrap = false
-                    )
                 }
             }
         }
@@ -640,6 +695,59 @@ fun MarketPricesSection(
         // قسم قابل للطي: "الأونصة والجنيه والسبائك ⏷" (يبدأ مطوياً، بحاوية سكرول عمودية)
         FoldableUnitsAndBullionSection(
             goldPriceResponse = goldPriceResponse
+        )
+    }
+}
+
+/**
+ * سطر المصدر المختصر أسفل جدول الأسعار:
+ * خط صغير رمادي خفيف، سطر واحد فقط، نصه «المصدر: جراماتي» بلينك https://gramaty.app/prices.
+ */
+@Composable
+fun GramatySourceFooter(
+    goldPriceResponse: com.example.model.GoldPriceResponse,
+    formatPrice: (Double) -> String,
+    modifier: Modifier = Modifier
+) {
+    val uriHandler = LocalUriHandler.current
+    val sOpen = goldPriceResponse.session21kOpen
+    val sHigh = goldPriceResponse.session21kHigh
+    val sLow = goldPriceResponse.session21kLow
+    val hasSession = sOpen != null && sHigh != null && sLow != null && sOpen > 0.0
+    val subtleColor = GoldTheme.colors.textSecondary.copy(alpha = 0.65f)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+            .testTag("gramaty_source_footer"),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        if (hasSession) {
+            Text(
+                text = "جلسة عيار 21: افتتاح ${formatPrice(sOpen!!)} • أعلى ${formatPrice(sHigh!!)} • أقل ${formatPrice(sLow!!)}",
+                fontSize = 10.sp,
+                color = subtleColor,
+                maxLines = 1
+            )
+        }
+
+        Text(
+            text = "المصدر: جراماتي",
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Normal,
+            color = subtleColor,
+            maxLines = 1,
+            modifier = Modifier
+                .clickable {
+                    val url = goldPriceResponse.sourceAttributionUrl.ifBlank { "https://gramaty.app/prices" }
+                    try {
+                        uriHandler.openUri(url)
+                    } catch (_: Exception) {
+                    }
+                }
+                .padding(vertical = 2.dp)
+                .testTag("gramaty_source_link")
         )
     }
 }
@@ -1117,7 +1225,7 @@ fun LiveMarketTrendCard(
                             modifier = Modifier.padding(end = 4.dp)
                         )
                         Text(
-                            text = "مباشر الصاغة",
+                            text = "حركة السعر",
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF6EE7B7)
@@ -1989,23 +2097,21 @@ fun GoldScreenHeader(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(GoldTheme.colors.surfaceElevated)
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color(0xFF0C1524))
                         .border(
                             1.dp,
-                            GoldTheme.colors.goldPrimary.copy(alpha = 0.5f),
-                            RoundedCornerShape(8.dp)
+                            GoldTheme.colors.goldPrimary.copy(alpha = 0.45f),
+                            RoundedCornerShape(9.dp)
                         ),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.img_gold_shield_logo),
+                        painter = painterResource(id = R.drawable.ic_gold_shield_foreground),
                         contentDescription = "شعار درع حارس الذهب",
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(RoundedCornerShape(6.dp)),
-                        contentScale = ContentScale.Crop
+                        modifier = Modifier.size(27.dp),
+                        contentScale = ContentScale.Fit
                     )
                 }
 

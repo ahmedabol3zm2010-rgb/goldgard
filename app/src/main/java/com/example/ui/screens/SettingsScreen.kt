@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,12 +49,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.model.Country
 import com.example.model.MarketAdminSettings
 import com.example.model.ScreenType
@@ -751,6 +757,91 @@ fun SettingsScreen(
                             text = "• خصم البيع (الكسر): عند بيع الذهب القديم، يخصم التاجر نسبة تقريبية (1% إلى 2%) تعويضاً عن الشوائب وهالك الصهر.",
                             fontSize = 12.sp,
                             color = Color(0xFF78350F),
+                            lineHeight = 18.sp
+                        )
+                    }
+                }
+            }
+
+            // About App Section (عن التطبيق)
+            item {
+                val uriHandler = LocalUriHandler.current
+                val aboutCardBg = if (isDarkMode) DarkCardSurface else Color(0xFFF8FAFC)
+                val aboutBorder = if (isDarkMode) DarkBorderGold.copy(alpha = 0.45f) else Color(0xFFCBD5E1)
+                val aboutTitleColor = if (isDarkMode) Color.White else TextDark
+                val aboutBodyColor = if (isDarkMode) Color(0xFFCBD5E1) else TextMuted
+                val aboutLinkColor = if (isDarkMode) GoldAccent else GoldDark
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(aboutCardBg)
+                        .border(1.dp, aboutBorder, RoundedCornerShape(18.dp))
+                        .padding(18.dp)
+                        .testTag("settings_about_section")
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF0C1524))
+                                    .border(1.dp, GoldAccent.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_gold_shield_foreground),
+                                    contentDescription = "شعار حارس الذهب",
+                                    modifier = Modifier.size(38.dp),
+                                    contentScale = ContentScale.Fit
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "عن التطبيق",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = aboutTitleColor
+                                )
+                                Text(
+                                    text = "حارس الذهب",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = aboutLinkColor
+                                )
+                            }
+                        }
+                        Text(
+                            text = "المصدر: جراماتي (gramaty.app) — https://gramaty.app/prices",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = aboutLinkColor,
+                            textDecoration = TextDecoration.Underline,
+                            lineHeight = 18.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    try {
+                                        uriHandler.openUri("https://gramaty.app/prices")
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                                .padding(vertical = 4.dp)
+                                .testTag("about_gramaty_link")
+                        )
+                        Text(
+                            text = "الأسعار استرشادية لسوق الصاغة وغير شاملة المصنعية.",
+                            fontSize = 12.sp,
+                            color = aboutBodyColor,
                             lineHeight = 18.sp
                         )
                     }
@@ -1470,7 +1561,7 @@ fun GoogleSheetsSyncCard(
                             .height(140.dp),
                         placeholder = {
                             Text(
-                                "2026-09-13 10:27,6265,6235,gold-price-live.com\nأو الصق الجدول كاملاً هنا...",
+                                "21,6265,6235\nأو الصق الجدول كاملاً هنا...",
                                 fontSize = 11.sp,
                                 color = Color(0xFF94A3B8)
                             )
@@ -1526,13 +1617,13 @@ fun GoogleSheetsSyncCard(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "المصدر الأساسي: gold-price-live.com",
+                            text = "المصدر الأساسي: جراماتي (gramaty.app)",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF2A1B12)
                         )
                         Text(
-                            text = "الرابط الوحيد والمعتمد لتحديد سعر جرام عيار 21",
+                            text = "واجهة البيانات الرسمية المفتوحة بدون مفتاح API",
                             fontSize = 11.sp,
                             color = Color(0xFF78350F)
                         )
@@ -1569,13 +1660,13 @@ fun GoogleSheetsSyncCard(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "معتمد ومتصل: https://gold-price-live.com/",
+                            text = "معتمد: https://api.gramaty.app/v1/latest.json",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF065F46)
                         )
                         Text(
-                            text = "يتم استخراج وتحديث أسعار الذهب والشراء والبيع مباشرة من هذا المصدر المعتمد.",
+                            text = "يتم جلب أسعار العيارات والجنيه وحالة السوق مع كاش دقيقة واحدة. عند انقطاع الإنترنت يظهر آخر سعر محفوظ بوضوح.",
                             fontSize = 10.5.sp,
                             color = Color(0xFF047857)
                         )
@@ -1722,7 +1813,7 @@ fun GoogleSheetsSyncCard(
                         Text(text = "جارِ السحب من الموقع...", fontSize = 11.5.sp, color = Color.White)
                     } else {
                         Text(
-                            text = "🔄 سحب مباشر من gold-price-live",
+                            text = "🔄 تحديث الآن من جراماتي",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -1749,44 +1840,22 @@ fun GoogleSheetsSyncCard(
                 }
             }
 
-            // Quick Toggle Buttons Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            // Quick Apply Benchmark Button
+            OutlinedButton(
+                onClick = { viewModel.applyDefaultLivePrices() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, Color(0xFF10B981)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF065F46))
             ) {
-                OutlinedButton(
-                    onClick = { viewModel.applyLatestGrokPrices() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, Color(0xFF2563EB)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF1D4ED8))
-                ) {
-                    Text(
-                        text = "⚡ أحدث تحديث (2,222 / 6,235)",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1D4ED8)
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = { viewModel.applyDefaultLivePrices() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, Color(0xFF10B981)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF065F46))
-                ) {
-                    Text(
-                        text = "⚡ تسعير الموقع (6,265 / 6,235)",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF047857)
-                    )
-                }
+                Text(
+                    text = "⚡ إعادة جلب الأسعار من جراماتي (gramaty.app)",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF047857)
+                )
             }
 
             // Secondary Buttons: Save URL & Paste CSV

@@ -410,7 +410,7 @@ class GoldRepository(private val context: Context) {
         val hourlySync = settingsDao.getSettingDirect("admin_sheet_hourly_sync")?.toBooleanStrictOrNull() ?: false
         val sheetBuy21 = settingsDao.getSettingDirect("admin_sheet_buy21")?.toDoubleOrNull() ?: 6185.0
         val sheetSell21 = settingsDao.getSettingDirect("admin_sheet_sell21")?.toDoubleOrNull() ?: 6235.0
-        val sheetSyncTime = settingsDao.getSettingDirect("admin_sheet_sync_time") ?: "2026-09-14 11:00"
+        val sheetSyncTime = settingsDao.getSettingDirect("admin_sheet_sync_time") ?: ""
 
         val sellFactor = settingsDao.getSettingDirect("market_sell_factor")?.toDoubleOrNull() ?: 0.9972
         val buyFactor = settingsDao.getSettingDirect("market_buy_factor")?.toDoubleOrNull() ?: 1.0019
@@ -534,25 +534,28 @@ class GoldRepository(private val context: Context) {
     suspend fun applyExplicitPrices(
         buy21: Double,
         sell21: Double,
-        sourceName: String = "gold-price-live.com (المصدر الأساسي المباشر)",
-        timeStr: String = "2026-09-13 11:15"
+        sourceName: String = "غير متصل — آخر سعر محفوظ",
+        timeStr: String = ""
     ): GoldPriceResponse = withContext(Dispatchers.IO) {
         val current = loadMarketAdminSettings()
+        val effectiveTime = timeStr.ifBlank {
+            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+        }
         val updated = current.copy(
             lastGoogleSheetBuy21 = buy21,
             lastGoogleSheetSell21 = sell21,
             manualBenchmark21Buy = buy21,
             manualBenchmark21Sell = sell21,
-            lastGoogleSheetSyncTime = timeStr,
-            providerType = "GoldPriceLive"
+            lastGoogleSheetSyncTime = effectiveTime,
+            providerType = "gramaty_api"
         )
-        saveMarketAdminSettings(updated, "المستخدم", "تحديث عيار 21 من gold-price-live.com: شراء $buy21 | بيع $sell21")
-        goldPriceLiveProvider.setExplicitPrices(buy21, sell21, timeStr)
+        saveMarketAdminSettings(updated, "المستخدم", "تحديث عيار 21 يدوياً: شراء $buy21 | بيع $sell21")
+        goldPriceLiveProvider.setExplicitPrices(buy21, sell21, effectiveTime)
         val response = googleSheetsProvider.applyDirectPrices(
             buy21 = buy21,
             sell21 = sell21,
             sourceDesc = sourceName,
-            timeStr = timeStr
+            timeStr = effectiveTime
         )
         saveResponseToCache(response)
         response

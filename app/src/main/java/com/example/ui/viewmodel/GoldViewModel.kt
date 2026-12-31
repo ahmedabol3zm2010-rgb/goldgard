@@ -81,7 +81,7 @@ class GoldViewModel(application: Application) : AndroidViewModel(application) {
     private val _isRetrying = MutableStateFlow(false)
     val isRetrying: StateFlow<Boolean> = _isRetrying.asStateFlow()
 
-    private val _topBarStatusText = MutableStateFlow("السوق مفتوح • مباشر")
+    private val _topBarStatusText = MutableStateFlow("جاري التحميل...")
     val topBarStatusText: StateFlow<String> = _topBarStatusText.asStateFlow()
 
     private val _flashingKarats = MutableStateFlow<Map<Int, PriceDirection>>(emptyMap())
@@ -181,10 +181,10 @@ class GoldViewModel(application: Application) : AndroidViewModel(application) {
     private val _lastUpdatedText = MutableStateFlow("")
     val lastUpdatedText: StateFlow<String> = _lastUpdatedText.asStateFlow()
 
-    private val _priceSourceTitle = MutableStateFlow("سوق الصاغة المصرية (مباشر)")
+    private val _priceSourceTitle = MutableStateFlow("جراماتي (gramaty.app)")
     val priceSourceTitle: StateFlow<String> = _priceSourceTitle.asStateFlow()
 
-    private val _isLivePrice = MutableStateFlow(true)
+    private val _isLivePrice = MutableStateFlow(false)
     val isLivePrice: StateFlow<Boolean> = _isLivePrice.asStateFlow()
 
     // Selected Country (Egypt, Saudi Arabia, Kuwait)
@@ -349,22 +349,32 @@ class GoldViewModel(application: Application) : AndroidViewModel(application) {
             recalculateBuy()
 
             googleSheetUrlInput.value = loadedAdmin.googleSheetUrl
-            _lastGoogleSheetSyncText.value = loadedAdmin.lastGoogleSheetSyncTime.ifBlank { "2026-09-13 10:27" }
+            _lastGoogleSheetSyncText.value = loadedAdmin.lastGoogleSheetSyncTime
 
             // Start 60-second automated official feed polling
             goldPriceFeed.startAutoRefresh()
             refreshPrices(silent = true, forceRefresh = true)
         }
 
-        // الاستماع الدائم لتدفق الأسعار اللحظي المحسوب من GoldPriceFeed
+        // الاستماع الدائم لتدفق الأسعار المحسوب من GoldPriceFeed (Gramaty API)
         viewModelScope.launch {
             goldPriceFeed.liveResponse.collect { newResponse ->
+                val isOffline = newResponse.isOfflineFallback || newResponse.status == "offline"
+                _isDisconnected.value = isOffline
+                _isLivePrice.value = !isOffline && newResponse.isMarketOpen != false
+                _topBarStatusText.value = when {
+                    isOffline && newResponse.gram21.buy > 0.0 -> "غير متصل — آخر سعر محفوظ"
+                    isOffline -> "غير متصل"
+                    newResponse.isMarketOpen == false -> "السوق مغلق"
+                    else -> "السوق مفتوح"
+                }
+
                 if (newResponse.gram21.buy > 0.0) {
                     val currentDisplayedBuy21 = _goldPriceResponse.value.gram21.buy
                     val newBuy21 = newResponse.gram21.buy
                     val diffEGP = if (currentDisplayedBuy21 > 100.0) newBuy21 - currentDisplayedBuy21 else 0.0
 
-                    if (currentDisplayedBuy21 > 100.0 && kotlin.math.abs(diffEGP) >= 3.0) {
+                    if (!isOffline && currentDisplayedBuy21 > 100.0 && kotlin.math.abs(diffEGP) >= 3.0) {
                         _priceDiffEGP.value = diffEGP
                         _priceDirection.value = if (diffEGP > 0) PriceDirection.UP else PriceDirection.DOWN
                         _isPriceFlashing.value = true
@@ -384,7 +394,6 @@ class GoldViewModel(application: Application) : AndroidViewModel(application) {
                     _goldPriceResponse.value = newResponse
                     _goldPrices.value = newResponse.toGoldPriceList()
                     _priceSourceTitle.value = newResponse.source
-                    _isLivePrice.value = (newResponse.status == "live" || newResponse.status == "live_feed")
                     _lastUpdatedText.value = newResponse.lastUpdated
 
                     updateBuyPriceForSelectedKarat()
@@ -394,6 +403,10 @@ class GoldViewModel(application: Application) : AndroidViewModel(application) {
                     recalculateSell()
                     recalculateZakat()
                     recalculateTraderComparison()
+                } else {
+                    _goldPriceResponse.value = newResponse
+                    _priceSourceTitle.value = newResponse.source
+                    _lastUpdatedText.value = ""
                 }
             }
         }
@@ -575,25 +588,26 @@ class GoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Directly parses and applies CSV table data provided by user (e.g. from gold-price-live.com or Google Sheets).
+     * Directly parses and applies CSV table data provided by user.
      */
     fun applyCsvData(rawCsv: String) {
         viewModelScope.launch {
             try {
                 val parsed = repository.googleSheetsProvider.parseSheetContent(rawCsv)
                 if (parsed != null && parsed.first > 100.0 && parsed.second > 100.0) {
+                    val nowFormatted = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
                     val response = repository.applyExplicitPrices(
                         buy21 = parsed.first,
                         sell21 = parsed.second,
-                        sourceName = "gold-price-live.com (تحديث مباشر)",
-                        timeStr = "2026-09-13 10:27"
+                        sourceName = "غير متصل — سعر محفوظ يدوياً",
+                        timeStr = nowFormatted
                     )
                     _goldPriceResponse.value = response
                     _goldPrices.value = response.toGoldPriceList()
                     _priceSourceTitle.value = response.source
-                    _isLivePrice.value = true
-                    _lastUpdatedText.value = "2026-09-13 10:27"
-                    _lastGoogleSheetSyncText.value = "2026-09-13 10:27"
+                    _isLivePrice.value = false
+                    _lastUpdatedText.value = nowFormatted
+                    _lastGoogleSheetSyncText.value = nowFormatted
 
                     updateBuyPriceForSelectedKarat()
                     updateSellPriceForSelectedKarat()
@@ -602,7 +616,7 @@ class GoldViewModel(application: Application) : AndroidViewModel(application) {
                     recalculateSell()
                     recalculateTraderComparison()
 
-                    _toastEvent.emit("✅ تم تطبيق بيانات الجدول بنجاح! عيار 21: شراء ${formatPrice(parsed.first)} ج.م | بيع ${formatPrice(parsed.second)} ج.م")
+                    _toastEvent.emit("تم تطبيق بيانات الجدول يدوياً: عيار 21 شراء ${formatPrice(parsed.first)} ج.م | بيع ${formatPrice(parsed.second)} ج.م")
                 } else {
                     _toastEvent.emit("⚠️ تعذر استخراج أسعار الذهب من النص. تأكد من احتواء الجدول على أرقام عيار 21.")
                 }
@@ -613,46 +627,18 @@ class GoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Applies the latest price update from gold-price-live.com (2222 buy / 6235 sell).
-     */
-    fun applyLatestGrokPrices() {
-        viewModelScope.launch {
-            val response = repository.applyExplicitPrices(
-                buy21 = 2222.0,
-                sell21 = 6235.0,
-                sourceName = "gold-price-live.com (المصدر الأساسي المباشر)",
-                timeStr = "2026-09-13 11:15"
-            )
-            _goldPriceResponse.value = response
-            _goldPrices.value = response.toGoldPriceList()
-            _priceSourceTitle.value = response.source
-            _isLivePrice.value = true
-            _lastUpdatedText.value = "2026-09-13 11:15"
-            _lastGoogleSheetSyncText.value = "2026-09-13 11:15"
-
-            updateBuyPriceForSelectedKarat()
-            updateSellPriceForSelectedKarat()
-            updateZakatPriceForSelectedKarat()
-            recalculateBuy()
-            recalculateSell()
-            recalculateTraderComparison()
-
-            _toastEvent.emit("✅ تم اعتماد أحدث تسعير لعيار 21: شراء ${formatPrice(2222.0)} ج.م | بيع ${formatPrice(6235.0)} ج.م (المصدر: gold-price-live.com)")
-        }
-    }
-
-    /**
-     * Connects directly to https://gold-price-live.com/ and pulls live HTML prices.
+     * Refreshes gold prices directly from Gramaty API (https://api.gramaty.app/v1/latest.json).
      */
     fun fetchLiveFromGoldPriceLiveSite() {
         viewModelScope.launch {
             _isTestingGoogleSheet.value = true
             try {
-                val resp = repository.goldPriceLiveProvider.getLivePrice(forceRefresh = true)
+                val ok = goldPriceFeed.refreshNow(forceRefresh = true)
+                val resp = goldPriceFeed.liveResponse.value
                 _goldPriceResponse.value = resp
                 _goldPrices.value = resp.toGoldPriceList()
                 _priceSourceTitle.value = resp.source
-                _isLivePrice.value = true
+                _isLivePrice.value = ok && !resp.isOfflineFallback
                 _lastUpdatedText.value = resp.lastUpdated
                 _lastGoogleSheetSyncText.value = resp.lastUpdated
 
@@ -664,13 +650,13 @@ class GoldViewModel(application: Application) : AndroidViewModel(application) {
                 recalculateTraderComparison()
 
                 val p21 = resp.gram21
-                if (repository.goldPriceLiveProvider.isLastFetchOnline()) {
-                    _toastEvent.emit("✅ تم سحب الأسعار الحية مباشرة من رابط gold-price-live.com! عيار 21: شراء ${formatPrice(p21.buy)} ج.م | بيع ${formatPrice(p21.sell)} ج.م")
+                if (ok && p21.buy > 0.0) {
+                    _toastEvent.emit("تم تحديث الأسعار من جراماتي (gramaty.app): عيار 21 شراء ${formatPrice(p21.buy)} | بيع ${formatPrice(p21.sell)} ج.م")
                 } else {
-                    _toastEvent.emit("✅ تم تأكيد أسعار gold-price-live.com المعتمدة! عيار 21: شراء ${formatPrice(p21.buy)} ج.م | بيع ${formatPrice(p21.sell)} ج.م")
+                    _toastEvent.emit("غير متصل — تعذر التحديث من جراماتي، يتم عرض آخر سعر محفوظ")
                 }
             } catch (e: Exception) {
-                _toastEvent.emit("❌ تعذر الاتصال بـ gold-price-live.com: ${e.localizedMessage}")
+                _toastEvent.emit("تعذر الاتصال بـ جراماتي: ${e.localizedMessage}")
             } finally {
                 _isTestingGoogleSheet.value = false
             }
@@ -678,32 +664,10 @@ class GoldViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Re-applies the official 6265 buy / 6235 sell benchmark from gold-price-live.com.
+     * Triggers an immediate live refresh from Gramaty API instead of hardcoded benchmark prices.
      */
     fun applyDefaultLivePrices() {
-        viewModelScope.launch {
-            val response = repository.applyExplicitPrices(
-                buy21 = 6265.0,
-                sell21 = 6235.0,
-                sourceName = "gold-price-live.com (المصدر الأساسي المباشر)",
-                timeStr = "2026-09-13 10:27"
-            )
-            _goldPriceResponse.value = response
-            _goldPrices.value = response.toGoldPriceList()
-            _priceSourceTitle.value = response.source
-            _isLivePrice.value = true
-            _lastUpdatedText.value = "2026-09-13 10:27"
-            _lastGoogleSheetSyncText.value = "2026-09-13 10:27"
-
-            updateBuyPriceForSelectedKarat()
-            updateSellPriceForSelectedKarat()
-            updateZakatPriceForSelectedKarat()
-            recalculateBuy()
-            recalculateSell()
-            recalculateTraderComparison()
-
-            _toastEvent.emit("✅ تم اعتماد أسعار الموقع المباشرة: عيار 21 شراء ${formatPrice(6265.0)} ج.م | بيع ${formatPrice(6235.0)} ج.م")
-        }
+        fetchLiveFromGoldPriceLiveSite()
     }
 
     fun onManualP21InputChanged(value: String) {
@@ -824,39 +788,59 @@ class GoldViewModel(application: Application) : AndroidViewModel(application) {
             if (!silent) _isRefreshing.value = true
             try {
                 val currentDisplayedBuy21 = _goldPriceResponse.value.gram21.buy
-                goldPriceFeed.refreshNow(forceRefresh = true)
+                val ok = goldPriceFeed.refreshNow(forceRefresh = forceRefresh)
                 val fullResponse = goldPriceFeed.liveResponse.value
+                val isOffline = !ok || fullResponse.isOfflineFallback || fullResponse.status == "offline"
 
-                // 1. Assertion: شراء دائماً أكبر من بيع
-                if (fullResponse.gram21.buy <= fullResponse.gram21.sell) {
-                    android.util.Log.e("GoldEngine", "BUG: الأعمدة معكوسة - سعر الشراء (${fullResponse.gram21.buy}) <= سعر البيع (${fullResponse.gram21.sell})")
-                    return@launch
+                _isDisconnected.value = isOffline
+                _isLivePrice.value = !isOffline && fullResponse.isMarketOpen != false
+                _topBarStatusText.value = when {
+                    isOffline && fullResponse.gram21.buy > 0.0 -> "غير متصل — آخر سعر محفوظ"
+                    isOffline -> "غير متصل"
+                    fullResponse.isMarketOpen == false -> "السوق مغلق"
+                    else -> "السوق مفتوح"
                 }
 
-                // 2. إدارة فشل الاتصال والتراجع الزمني 30 -> 60 -> 120 -> 300 ثانية
-                if (fullResponse.status == "connection_lost") {
+                // 1. إدارة فشل الاتصال والتراجع الزمني
+                if (isOffline) {
                     currentRetryDelaySec = when (currentRetryDelaySec) {
                         30L -> 60L
                         60L -> 120L
                         else -> 300L
                     }
                     _goldPriceResponse.value = fullResponse
+                    _priceSourceTitle.value = fullResponse.source
+                    _lastUpdatedText.value = fullResponse.lastUpdated
+                    if (fullResponse.gram21.buy > 0.0) {
+                        _goldPrices.value = fullResponse.toGoldPriceList()
+                    }
+                    if (!silent) {
+                        _toastEvent.emit(
+                            if (fullResponse.gram21.buy > 0.0) "غير متصل — يتم عرض آخر سعر محفوظ"
+                            else "غير متصل — لا يوجد سعر محفوظ"
+                        )
+                    }
                     return@launch
                 } else {
                     currentRetryDelaySec = 30L
+                }
+
+                // 2. Assertion: شراء دائماً أكبر من بيع
+                if (fullResponse.gram21.buy <= fullResponse.gram21.sell) {
+                    android.util.Log.e("GoldEngine", "BUG: الأعمدة معكوسة - سعر الشراء (${fullResponse.gram21.buy}) <= سعر البيع (${fullResponse.gram21.sell})")
+                    return@launch
                 }
 
                 val newBuy21 = fullResponse.gram21.buy
                 val diffEGP = if (currentDisplayedBuy21 > 100.0) newBuy21 - currentDisplayedBuy21 else 0.0
 
                 // 3. قواعد الاستقرار:
-                // إذا فرق السعر الجديد عن المعروض <= 2 جنيه: لا تحدث الواجهة (لا وميض ولا صوت)
                 if (currentDisplayedBuy21 > 100.0 && kotlin.math.abs(diffEGP) <= 2.0 && !forceRefresh) {
                     _lastUpdatedText.value = fullResponse.lastUpdated
                     return@launch
                 }
 
-                // 4. التغير >= 3 جنيه: حدّث + ومّض + صوت 880Hz للارتفاع و440Hz للانخفاض
+                // 4. التغير >= 3 جنيه: وميض + صوت
                 if (currentDisplayedBuy21 > 100.0 && kotlin.math.abs(diffEGP) >= 3.0) {
                     _priceDiffEGP.value = diffEGP
                     _priceDirection.value = if (diffEGP > 0) PriceDirection.UP else PriceDirection.DOWN
@@ -877,10 +861,8 @@ class GoldViewModel(application: Application) : AndroidViewModel(application) {
                 _goldPriceResponse.value = fullResponse
                 _goldPrices.value = fullResponse.toGoldPriceList()
                 _priceSourceTitle.value = fullResponse.source
-                _isLivePrice.value = (fullResponse.status == "live")
                 _lastUpdatedText.value = fullResponse.lastUpdated
 
-                // Sync forms with new country prices
                 updateBuyPriceForSelectedKarat()
                 updateSellPriceForSelectedKarat()
                 updateZakatPriceForSelectedKarat()
@@ -890,7 +872,7 @@ class GoldViewModel(application: Application) : AndroidViewModel(application) {
                 recalculateTraderComparison()
 
                 if (!silent) {
-                    _toastEvent.emit("تم تحديث أسعار الذهب لحظياً ✅")
+                    _toastEvent.emit("تم تحديث الأسعار من جراماتي ✅")
                 }
             } catch (e: Exception) {
                 if (!silent) {

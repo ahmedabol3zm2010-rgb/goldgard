@@ -155,6 +155,8 @@ fun HomeScreen(
                 isOnline = isOnline,
                 status = goldPriceResponse.status,
                 lastUpdatedText = lastUpdatedText,
+                isOfflineFallback = goldPriceResponse.isOfflineFallback,
+                isMarketOpen = goldPriceResponse.isMarketOpen,
                 onRefresh = { viewModel.refreshPrices(silent = false, forceRefresh = true) },
                 isRefreshing = isRefreshing
             )

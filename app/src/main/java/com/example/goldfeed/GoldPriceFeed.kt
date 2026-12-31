@@ -4,26 +4,14 @@ import android.content.Context
 import com.example.model.GoldPriceResponse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 /**
  * 1. GoldPriceFeed:
- * المغذي الموحد والواجهة الرئيسية (Facade) لنظام أسعار الذهب المعتمد في "حارس الذهب".
- *
- * يدمج بدقة واكتمال:
- * 1. GoldPriceFeed (الواجهة الموحدة)
- * 2. PriceCollector (جامع الأسعار)
- * 3. PriceValidator (مدقق صحة البيانات)
- * 4. GoldPriceCalculator (محرك الحساب الرياضي)
- * 5. GoldPriceRepository (مستودع البيانات وRoom DB)
- * 6. ScheduledPriceJob (المهمة المجدولة كل 60 ثانية)
- * 7. LatestPricesAPI (واجهة الاتصال بالباك إند)
- * 8. PriceStatusService (خدمة تتبع الحالة والتشخيص)
+ * المغذي الموحد والواجهة الرئيسية (Facade) لنظام أسعار الذهب من جراماتي (gramaty.app).
  */
 class GoldPriceFeed(
     private val context: Context,
@@ -41,39 +29,39 @@ class GoldPriceFeed(
         statusService = statusService
     )
 
-    // تحويل اللقطة المحسوبة مباشرة إلى GoldPriceResponse متوافق مع كافة شاشات التطبيق
-    val liveResponse: StateFlow<GoldPriceResponse> = repository.latestSnapshot
-        .map { snapshot ->
-            if (snapshot != null) {
-                snapshot.toGoldPriceResponse()
-            } else {
-                // حالة أولية لحين اكتمال أول دورة
-                val defaultInputs = GoldPriceCalculator.RawFeedInputs(
-                    ounceBuyUsd = LatestPricesAPI.BENCHMARK_OUNCE_BUY,
-                    ounceSellUsd = LatestPricesAPI.BENCHMARK_OUNCE_SELL,
-                    dollarBuyEgp = LatestPricesAPI.BENCHMARK_DOLLAR_BUY,
-                    dollarSellEgp = LatestPricesAPI.BENCHMARK_DOLLAR_SELL,
-                    saghaDollarBuyEgp = LatestPricesAPI.BENCHMARK_SAGHA_DOLLAR
-                )
-                GoldPriceCalculator.calculate(defaultInputs).toGoldPriceResponse()
-            }
+    private fun emptyOfflineResponse(): GoldPriceResponse = GoldPriceResponse(
+        status = "offline",
+        source = "غير متصل — لا يوجد سعر محفوظ",
+        sourceType = "gramaty_api",
+        currency = "EGP",
+        lastUpdated = "",
+        isStale = true,
+        isOfflineFallback = true,
+        isMarketOpen = GoldPriceCalculator.isMarketOpenNow(),
+        sourceAttributionUrl = GoldPriceCalculator.GRAMATY_ATTRIBUTION_URL
+    )
+
+    // تحويل اللقطة المحسوبة + حالة الاتصال مباشرة إلى GoldPriceResponse دون أي أسعار ثابتة مزيفة
+    val liveResponse: StateFlow<GoldPriceResponse> = combine(
+        repository.latestSnapshot,
+        repository.isLatestFromOfflineFallback
+    ) { snapshot, isOffline ->
+        if (snapshot != null && snapshot.gram21.buyPrice > 0.0) {
+            snapshot.toGoldPriceResponse(
+                statusText = if (isOffline) "offline" else "live_feed",
+                isOfflineFallback = isOffline
+            )
+        } else {
+            emptyOfflineResponse()
         }
-        .stateIn(
-            scope = scope,
-            started = SharingStarted.Eagerly,
-            initialValue = run {
-                val initialInputs = GoldPriceCalculator.RawFeedInputs(
-                    ounceBuyUsd = LatestPricesAPI.BENCHMARK_OUNCE_BUY,
-                    ounceSellUsd = LatestPricesAPI.BENCHMARK_OUNCE_SELL,
-                    dollarBuyEgp = LatestPricesAPI.BENCHMARK_DOLLAR_BUY,
-                    dollarSellEgp = LatestPricesAPI.BENCHMARK_DOLLAR_SELL,
-                    saghaDollarBuyEgp = LatestPricesAPI.BENCHMARK_SAGHA_DOLLAR
-                )
-                GoldPriceCalculator.calculate(initialInputs).toGoldPriceResponse()
-            }
-        )
+    }.stateIn(
+        scope = scope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyOfflineResponse()
+    )
 
     val latestSnapshot: StateFlow<GoldPriceCalculator.CalculatedSnapshot?> = repository.latestSnapshot
+    val isOfflineFallback: StateFlow<Boolean> = repository.isLatestFromOfflineFallback
     val statusInfo: StateFlow<PriceStatusService.FeedStatusInfo> = statusService.statusInfo
     val calibrationConfig: StateFlow<GoldPriceCalculator.CalibrationConfig> = repository.calibrationConfig
 
@@ -88,48 +76,37 @@ class GoldPriceFeed(
         }
     }
 
-    /**
-     * بدء دورة التحديث التلقائي كل 60 ثانية
-     */
     fun startAutoRefresh() {
         scheduledJob.start()
     }
 
-    /**
-     * إيقاف دورة التحديث التلقائي
-     */
     fun stopAutoRefresh() {
         scheduledJob.stop()
     }
 
-    /**
-     * طلب تحديث فوري (Pull-to-refresh)
-     */
     suspend fun refreshNow(forceRefresh: Boolean = true): Boolean {
         return scheduledJob.executeCycleNow(forceRefresh = forceRefresh)
     }
 
-    /**
-     * تحديث معاملات المعايرة القابلة للضبط
-     */
     fun updateCalibration(newConfig: GoldPriceCalculator.CalibrationConfig) {
         repository.updateCalibration(newConfig)
     }
 
-    /**
-     * الحصول على تقرير المقارنة المرجعية الحالي لجدول Gold Bullion
-     */
     fun getReferenceComparison(): GoldPriceCalculator.ReferenceComparisonReport {
-        val current = repository.latestSnapshot.value ?: run {
-            val benchmarkInputs = GoldPriceCalculator.RawFeedInputs(
-                ounceBuyUsd = LatestPricesAPI.BENCHMARK_OUNCE_BUY,
-                ounceSellUsd = LatestPricesAPI.BENCHMARK_OUNCE_SELL,
-                dollarBuyEgp = LatestPricesAPI.BENCHMARK_DOLLAR_BUY,
-                dollarSellEgp = LatestPricesAPI.BENCHMARK_DOLLAR_SELL,
-                saghaDollarBuyEgp = LatestPricesAPI.BENCHMARK_SAGHA_DOLLAR
+        val current = repository.latestSnapshot.value
+        return if (current != null) {
+            GoldPriceCalculator.compareWithReference(current)
+        } else {
+            val emptyInputs = GoldPriceCalculator.RawFeedInputs(
+                ounceBuyUsd = 0.0,
+                ounceSellUsd = 0.0,
+                dollarBuyEgp = 0.0,
+                dollarSellEgp = 0.0,
+                saghaDollarBuyEgp = 0.0,
+                sourceUpdatedAt = 0L,
+                isGramatySource = true
             )
-            GoldPriceCalculator.calculate(benchmarkInputs)
+            GoldPriceCalculator.compareWithReference(GoldPriceCalculator.calculate(emptyInputs))
         }
-        return GoldPriceCalculator.compareWithReference(current)
     }
 }

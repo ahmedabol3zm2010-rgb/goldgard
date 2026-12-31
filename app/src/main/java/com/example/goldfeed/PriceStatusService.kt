@@ -59,17 +59,21 @@ class PriceStatusService {
         val ageSeconds = if (sourceUpdatedAt > 0L) (now - sourceUpdatedAt) / 1000L else 0L
         val isStale = ageSeconds > 90L // maxAllowedDataAgeSeconds = 90
 
+        val marketOpen = snapshot.inputs.isMarketOpen ?: GoldPriceCalculator.isMarketOpenNow(
+            open = snapshot.inputs.marketHoursOpen,
+            close = snapshot.inputs.marketHoursClose,
+            timezone = snapshot.inputs.marketHoursTimezone
+        )
+
         val status = when {
-            isStale -> FeedStatus.STALE_DATA_WARNING
             isFromCache -> FeedStatus.CACHED
             else -> FeedStatus.LIVE
         }
 
-        val statusText = when (status) {
-            FeedStatus.LIVE -> "مباشر - تحديث لحظي"
-            FeedStatus.CACHED -> "مُحدّث من الذاكرة المؤقتة"
-            FeedStatus.STALE_DATA_WARNING -> "تنبيه: البيانات تجاوزت 90 ثانية"
-            else -> "متصل"
+        val statusText = when {
+            !marketOpen -> "السوق مغلق • جراماتي"
+            isFromCache -> "مُحدّث من الذاكرة المؤقتة (جراماتي)"
+            else -> "السوق مفتوح • جراماتي"
         }
 
         val sdf = SimpleDateFormat("HH:mm:ss - yyyy/MM/dd", Locale.US)
@@ -84,7 +88,7 @@ class PriceStatusService {
             formattedLastSuccess = formattedDate,
             sourceAgeSeconds = ageSeconds,
             latencyMs = latencyMs,
-            isStale = isStale,
+            isStale = isStale && marketOpen,
             lastErrorMessage = null,
             latestComparisonReport = report
         )
@@ -93,7 +97,7 @@ class PriceStatusService {
     fun updateError(message: String, hasCachedData: Boolean) {
         _statusInfo.value = _statusInfo.value.copy(
             status = if (hasCachedData) FeedStatus.CACHED else FeedStatus.ERROR,
-            statusTextArabic = if (hasCachedData) "تعذر التحديث (استخدام السعر السابق)" else "خطأ في جلب الأسعار",
+            statusTextArabic = if (hasCachedData) "غير متصل — آخر سعر محفوظ" else "غير متصل — لا يوجد سعر محفوظ",
             lastErrorMessage = message
         )
     }

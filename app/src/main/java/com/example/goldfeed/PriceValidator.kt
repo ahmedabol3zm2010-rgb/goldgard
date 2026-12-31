@@ -2,13 +2,7 @@ package com.example.goldfeed
 
 /**
  * 3. PriceValidator:
- * صمام الأمان والتحقق من صحة واكتمال بيانات أسعار الذهب ومدخلات التغذية.
- *
- * القواعد الصارمة:
- * - التحقق من صحة القيم (أكبر من الصفر، ضمن النطاقات المنطقية).
- * - الشراء دائماً أكبر من أو يساوي البيع في المدخلات والمخرجات.
- * - عدم خلط أوقات تحديث مختلفة (استخدام نفس وقت التحديث لجميع المدخلات).
- * - عدم قبول بيانات متقادمة (عمر البيانات لا يتجاوز maxAllowedDataAgeSeconds = 90 ثانية).
+ * صمام الأمان والتحقق من صحة واكتمال بيانات أسعار الذهب.
  */
 object PriceValidator {
 
@@ -34,13 +28,46 @@ object PriceValidator {
     }
 
     /**
-     * التحقق من سلامة المدخلات الخام القادمة من الباك إند أو مصدر التغذية
+     * التحقق من سلامة المدخلات الخام القادمة من مصدر الأسعار
      */
     fun validateInputs(
         inputs: GoldPriceCalculator.RawFeedInputs,
         maxAllowedDataAgeSeconds: Long = 90L
     ): ValidationResult {
-        // 1. فحص القيم الإيجابية
+        val now = System.currentTimeMillis()
+        val ageSeconds = if (inputs.sourceUpdatedAt > 0L) {
+            ((now - inputs.sourceUpdatedAt) / 1000L).coerceAtLeast(0L)
+        } else 0L
+
+        // التحقق المخصص لمصدر جراماتي (يُرجع أسعار العيارات مباشرة بدون أونصة/دولار،
+        // ولا نرفض السعر بسبب العمر لأن السوق يُغلق من 00:00 حتى 10:59 بتوقيت القاهرة)
+        if (inputs.isGramatySource) {
+            val pairs = listOf(
+                24 to (inputs.liveBuy24 to inputs.liveSell24),
+                22 to (inputs.liveBuy22 to inputs.liveSell22),
+                21 to (inputs.liveBuy21 to inputs.liveSell21),
+                18 to (inputs.liveBuy18 to inputs.liveSell18),
+                14 to (inputs.liveBuy14 to inputs.liveSell14)
+            )
+            for ((karat, pair) in pairs) {
+                val buy = pair.first ?: 0.0
+                val sell = pair.second ?: 0.0
+                if (buy <= 0.0 || sell <= 0.0) {
+                    return ValidationResult.failure("INVALID_KARAT", "سعر عيار $karat غير صحيح أو يساوي صفر", ageSeconds)
+                }
+                if (buy <= sell) {
+                    return ValidationResult.failure("KARAT_INVERTED", "سعر شراء عيار $karat يجب أن يكون أكبر من سعر البيع", ageSeconds)
+                }
+            }
+            val poundBuy = inputs.livePoundBuy ?: 0.0
+            val poundSell = inputs.livePoundSell ?: 0.0
+            if (poundBuy <= 0.0 || poundSell <= 0.0 || poundBuy <= poundSell) {
+                return ValidationResult.failure("INVALID_GOLD_POUND", "سعر جنيه الذهب غير صحيح", ageSeconds)
+            }
+            return ValidationResult.success(ageSeconds)
+        }
+
+        // التحقق التقليدي لمعادلة الأونصة/الدولار
         if (inputs.ounceBuyUsd <= 0.0 || inputs.ounceSellUsd <= 0.0) {
             return ValidationResult.failure("INVALID_OUNCE", "سعر الأونصة غير صحيح أو يساوي صفر")
         }
@@ -51,18 +78,16 @@ object PriceValidator {
             return ValidationResult.failure("INVALID_SAGHA_USD", "سعر دولار الصاغة غير صحيح أو يساوي صفر")
         }
 
-        // 2. النطاقات المنطقية للسوق
         if (inputs.ounceBuyUsd < 1000.0 || inputs.ounceBuyUsd > 15000.0) {
-            return ValidationResult.failure("OUNCE_OUT_OF_RANGE", "سعر الأونصة خارج النطاق المنطقي ($inputs.ounceBuyUsd)")
+            return ValidationResult.failure("OUNCE_OUT_OF_RANGE", "سعر الأونصة خارج النطاق المنطقي (${inputs.ounceBuyUsd})")
         }
         if (inputs.dollarBuyEgp < 20.0 || inputs.dollarBuyEgp > 300.0) {
-            return ValidationResult.failure("USD_OUT_OF_RANGE", "سعر الدولار خارج النطاق المنطقي ($inputs.dollarBuyEgp)")
+            return ValidationResult.failure("USD_OUT_OF_RANGE", "سعر الدولار خارج النطاق المنطقي (${inputs.dollarBuyEgp})")
         }
         if (inputs.saghaDollarBuyEgp < 20.0 || inputs.saghaDollarBuyEgp > 300.0) {
-            return ValidationResult.failure("SAGHA_USD_OUT_OF_RANGE", "دولار الصاغة خارج النطاق المنطقي ($inputs.saghaDollarBuyEgp)")
+            return ValidationResult.failure("SAGHA_USD_OUT_OF_RANGE", "دولار الصاغة خارج النطاق المنطقي (${inputs.saghaDollarBuyEgp})")
         }
 
-        // 3. فحص الفروق السعرية (شراء >= بيع)
         if (inputs.ounceBuyUsd < inputs.ounceSellUsd) {
             return ValidationResult.failure("OUNCE_INVERTED", "أونصة الشراء (${inputs.ounceBuyUsd}) أقل من أونصة البيع (${inputs.ounceSellUsd})")
         }
@@ -70,13 +95,6 @@ object PriceValidator {
             return ValidationResult.failure("USD_INVERTED", "دولار الشراء (${inputs.dollarBuyEgp}) أقل من دولار البيع (${inputs.dollarSellEgp})")
         }
 
-        // 4. فحص عمر البيانات (Data Age)
-        val now = System.currentTimeMillis()
-        val ageSeconds = if (inputs.sourceUpdatedAt > 0L) {
-            (now - inputs.sourceUpdatedAt) / 1000L
-        } else 0L
-
-        // السماح بتجاوز فحص العمر إذا كان الوقت مستقبلياً أو إذا كان التحديث حديثاً جداً
         if (ageSeconds > maxAllowedDataAgeSeconds && maxAllowedDataAgeSeconds > 0) {
             return ValidationResult.failure(
                 code = "DATA_TOO_OLD",

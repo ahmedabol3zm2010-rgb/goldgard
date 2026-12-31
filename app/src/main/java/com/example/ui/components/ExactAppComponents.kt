@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,12 +50,15 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.model.ScreenType
 import com.example.ui.theme.GoldTheme
 import java.text.DecimalFormat
@@ -151,21 +155,41 @@ fun StickyTopBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Right: Title and Subtitle
-            Column {
-                Text(
-                    text = "أسعار الذهب في مصر",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Black,
-                    color = GoldTheme.colors.goldPrimary,
-                    modifier = Modifier.testTag("app_title")
-                )
-                Text(
-                    text = "تحديث لحظي",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = GoldTheme.colors.textSecondary
-                )
+            // Right: Shield Logo + Title and Subtitle
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color(0xFF0C1524))
+                        .border(1.dp, GoldTheme.colors.goldPrimary.copy(alpha = 0.45f), RoundedCornerShape(9.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_gold_shield_foreground),
+                        contentDescription = "شعار حارس الذهب",
+                        modifier = Modifier.size(28.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+                Column {
+                    Text(
+                        text = "أسعار الذهب في مصر",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Black,
+                        color = GoldTheme.colors.goldPrimary,
+                        modifier = Modifier.testTag("app_title")
+                    )
+                    Text(
+                        text = "جراماتي (gramaty.app)",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = GoldTheme.colors.textSecondary
+                    )
+                }
             }
 
             // Center / Left: Status + Pulsing Dot + Last Updated + Settings

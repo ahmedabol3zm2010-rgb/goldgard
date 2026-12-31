@@ -35,6 +35,7 @@ import com.example.ui.components.DateConnectionBar
 import com.example.ui.components.FoldableUnitsAndBullionSection
 import com.example.ui.components.GoldPriceTable
 import com.example.ui.components.GoldScreenHeader
+import com.example.ui.components.GramatySourceFooter
 import com.example.ui.theme.GoldTheme
 import com.example.ui.viewmodel.GoldViewModel
 import com.example.util.GoldPriceFormatter
@@ -82,6 +83,8 @@ fun PricesScreen(
                 isOnline = isOnline,
                 status = goldPrices.status,
                 lastUpdatedText = lastUpdatedText,
+                isOfflineFallback = goldPrices.isOfflineFallback,
+                isMarketOpen = goldPrices.isMarketOpen,
                 onRefresh = { viewModel.refreshPrices(silent = false, forceRefresh = true) },
                 isRefreshing = isRefreshing
             )
@@ -167,7 +170,7 @@ fun PricesScreen(
             }
         }
 
-        // جدول العيارات بدقة جولدن بيلون
+        // جدول العيارات
         item {
             Text(
                 text = "جدول أسعار الجرام لجميع العيارات",
@@ -180,40 +183,47 @@ fun PricesScreen(
                 goldPriceResponse = goldPrices,
                 formatPrice = { viewModel.formatPrice(it) }
             )
+            Spacer(modifier = Modifier.height(8.dp))
+            GramatySourceFooter(
+                goldPriceResponse = goldPrices,
+                formatPrice = { viewModel.formatPrice(it) }
+            )
         }
 
-        // بطاقة أسعار صرف الدولار
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = GoldTheme.colors.surface),
-                border = androidx.compose.foundation.BorderStroke(1.dp, GoldTheme.colors.borderColor)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+        // بطاقة أسعار صرف الدولار (عند توفره فقط)
+        if (goldPrices.usdBuyRate > 0.0) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = GoldTheme.colors.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, GoldTheme.colors.borderColor)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(text = "💵", fontSize = 14.sp)
-                        Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(text = "💵", fontSize = 14.sp)
+                            Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                            Text(
+                                text = "سعر صرف الدولار الرسمي:",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GoldTheme.colors.textPrimary
+                            )
+                        }
+
                         Text(
-                            text = "سعر صرف الدولار الرسمي:",
+                            text = "شراء ${String.format(java.util.Locale.US, "%.2f", goldPrices.usdBuyRate)} — بيع ${String.format(java.util.Locale.US, "%.2f", goldPrices.usdSellRate)} ج.م",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = GoldTheme.colors.textPrimary
+                            color = GoldTheme.colors.goldPrimary
                         )
                     }
-
-                    Text(
-                        text = "شراء ${String.format(java.util.Locale.US, "%.2f", goldPrices.usdBuyRate)} — بيع ${String.format(java.util.Locale.US, "%.2f", goldPrices.usdSellRate)} ج.م",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = GoldTheme.colors.goldPrimary
-                    )
                 }
             }
         }

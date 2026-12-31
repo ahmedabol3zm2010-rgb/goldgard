@@ -92,6 +92,7 @@ class ScheduledPriceJob(
             // 1. اتصل بـ API الرسمي واقرأ المدخلات
             val collectionResult = collector.collectPrices(forceRefresh = forceRefresh)
             if (!collectionResult.isSuccess || collectionResult.inputs == null) {
+                repository.markLatestAsOfflineFallback()
                 statusService.updateError(
                     collectionResult.errorMessage ?: "تعذر استلام أسعار السوق",
                     hasCachedData = repository.latestSnapshot.value != null
@@ -107,6 +108,7 @@ class ScheduledPriceJob(
                 maxAllowedDataAgeSeconds = MAX_ALLOWED_DATA_AGE_SECONDS
             )
             if (!validation.isValid) {
+                repository.markLatestAsOfflineFallback()
                 statusService.updateError(
                     validation.errorMessage ?: "خطأ في التحقق من البيانات",
                     hasCachedData = repository.latestSnapshot.value != null
@@ -121,6 +123,7 @@ class ScheduledPriceJob(
             // 4. التحقق من سلامة المخرجات (شراء > بيع)
             val snapshotValidation = PriceValidator.validateCalculatedSnapshot(snapshot)
             if (!snapshotValidation.isValid) {
+                repository.markLatestAsOfflineFallback()
                 statusService.updateError(
                     snapshotValidation.errorMessage ?: "خلل في المخرجات المحسوبة",
                     hasCachedData = repository.latestSnapshot.value != null
@@ -129,7 +132,11 @@ class ScheduledPriceJob(
             }
 
             // 5. احفظ اللقطة في قاعدة البيانات وحدّث آخر سعر صحيح
-            repository.saveAndPublishSnapshot(snapshot, latencyMs = collectionResult.latencyMs)
+            repository.saveAndPublishSnapshot(
+                snapshot,
+                latencyMs = collectionResult.latencyMs,
+                isOfflineFallback = false
+            )
 
             // 6. أرسل حالة النجاح للخدمة
             statusService.updateSuccess(
@@ -143,6 +150,7 @@ class ScheduledPriceJob(
             return true
         } catch (e: Exception) {
             Log.e(TAG, "Cycle exception: ${e.message}", e)
+            repository.markLatestAsOfflineFallback()
             statusService.updateError(e.message ?: "استثناء أثناء الحساب", hasCachedData = repository.latestSnapshot.value != null)
             return false
         } finally {

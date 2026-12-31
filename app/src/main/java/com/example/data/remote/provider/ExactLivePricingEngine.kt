@@ -95,10 +95,7 @@ object ExactLivePricingEngine {
     private fun fetchFromPrimaryGoldPrice(): Pair<Double, String> {
         val request = Request.Builder()
             .url("https://data-asg.goldprice.org/dbXRates/USD")
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-            .header("Origin", "https://goldprice.org")
-            .header("Referer", "https://goldprice.org/")
-            .header("Accept", "application/json, text/plain, */*")
+            .header("Accept", "application/json")
             .header("Cache-Control", "no-cache")
             .build()
 

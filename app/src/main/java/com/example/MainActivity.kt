@@ -18,7 +18,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -32,6 +35,7 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.PricesScreen
 import com.example.ui.screens.SellGoldScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.ZakatScreen
 import com.example.ui.theme.GoldTheme
 import com.example.ui.theme.MyApplicationTheme
@@ -47,9 +51,21 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
+            var showSplash by rememberSaveable { mutableStateOf(true) }
             MyApplicationTheme(isDarkMode = isDarkMode) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    GoldGuardApp(viewModel = viewModel)
+                    Crossfade(
+                        targetState = showSplash,
+                        label = "splash_to_app"
+                    ) { isSplashVisible ->
+                        if (isSplashVisible) {
+                            SplashScreen(
+                                onSplashFinished = { showSplash = false }
+                            )
+                        } else {
+                            GoldGuardApp(viewModel = viewModel)
+                        }
+                    }
                 }
             }
         }

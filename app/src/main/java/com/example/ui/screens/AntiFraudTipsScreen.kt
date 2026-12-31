@@ -128,37 +128,34 @@ fun AntiFraudTipsScreen(
                             )
                         )
                 ) {
-                    // Visual Mascot Showcase Art
+                    // Brand Shield Banner matching the app icon
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(180.dp)
+                            .height(170.dp)
                             .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                            .background(Color(0xFF0C1524)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_gold_guardian_showcase),
-                            contentDescription = "حارس الذهب - شريكك الذكي في الذهب",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color.Transparent, Color(0xCC0D1322))
-                                    )
-                                )
-                        )
-                        Text(
-                            text = "حارس الذهب - شريكك الذكي في الذهب 🛡️",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = GoldAccent,
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_gold_shield_foreground),
+                                contentDescription = "شعار حارس الذهب",
+                                modifier = Modifier.size(104.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "حارس الذهب - شريكك الذكي في الذهب",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GoldAccent,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
 
                     Column(modifier = Modifier.padding(16.dp)) {

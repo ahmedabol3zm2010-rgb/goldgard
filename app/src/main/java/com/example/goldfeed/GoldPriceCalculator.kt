@@ -4,31 +4,27 @@ import com.example.model.GoldPriceResponse
 import com.example.model.KaratSpread
 import com.example.model.PricePair
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.round
 
 /**
  * 4. GoldPriceCalculator:
- * محرك الحسابات الرياضية المعتمد الخالص لتطبيق "حارس الذهب".
- *
- * المعادلة الأساسية لشراء الذهب:
- * rawBuyPrice = ounceBuyUsd × saghaDollarBuyEgp ÷ 31.1034768 × (karat / 24)
- * buyPrice = floor(rawBuyPrice + buyAdjustmentEgp)
- *
- * معادلة بيع الذهب:
- * rawSellPrice = ounceSellUsd × dollarSellEgp ÷ 31.1034768 × (karat / 24)
- * sellPrice = floor(rawSellPrice + sellAdjustmentEgp)
- *
- * جنيه الذهب (8 جم عيار 21):
- * goldPoundRawBuy = buyPriceForKarat21 × 8
- * goldPoundRawSell = sellPriceForKarat21 × 8
+ * محرك الحسابات الرياضية وتمثيل الأسعار لتطبيق "حارس الذهب".
+ * يدعم قراءة الأسعار المنشورة مباشرة من جراماتي (gramaty.app) بالإضافة لمعادلة الحساب المرجعية.
  */
 object GoldPriceCalculator {
 
     const val TROY_OUNCE_GRAMS = 31.1034768
+    const val GRAMATY_SOURCE_NAME = "جراماتي (gramaty.app)"
+    const val GRAMATY_ATTRIBUTION_URL = "https://gramaty.app/prices"
+    const val DEFAULT_MARKET_OPEN = "11:00"
+    const val DEFAULT_MARKET_CLOSE = "23:59"
+    const val DEFAULT_MARKET_TIMEZONE = "Africa/Cairo"
 
     enum class RoundingMode {
         FLOOR,
@@ -49,7 +45,7 @@ object GoldPriceCalculator {
         val sellAdjustmentEgp: Double = 0.0,
         val adminSdFactor: Double = 1.0,
         val adminBuyFactor: Double = 1.0,
-        val adminSellFactor: Double = 0.997098234, // يضمن فجوة سعرية دقيقة 20.67 لعيار 24 و 18.08 لعيار 21
+        val adminSellFactor: Double = 0.997098234,
         val buyRounding: RoundingMode = RoundingMode.ROUND,
         val sellRounding: RoundingMode = RoundingMode.ROUND,
         val goldPoundRounding: RoundingMode = RoundingMode.ROUND
@@ -75,7 +71,16 @@ object GoldPriceCalculator {
         val liveBuy14: Double? = null,
         val liveSell14: Double? = null,
         val livePoundBuy: Double? = null,
-        val livePoundSell: Double? = null
+        val livePoundSell: Double? = null,
+        val isGramatySource: Boolean = false,
+        val marketHoursOpen: String = DEFAULT_MARKET_OPEN,
+        val marketHoursClose: String = DEFAULT_MARKET_CLOSE,
+        val marketHoursTimezone: String = DEFAULT_MARKET_TIMEZONE,
+        val isMarketOpen: Boolean? = null,
+        val session21kOpen: Double? = null,
+        val session21kHigh: Double? = null,
+        val session21kLow: Double? = null,
+        val sourceAttributionUrl: String = GRAMATY_ATTRIBUTION_URL
     )
 
     data class CalculatedKaratPrice(
@@ -85,7 +90,13 @@ object GoldPriceCalculator {
         val rawSell: Double,
         val sellPrice: Double
     ) {
-        val spread: Double get() = if (rawBuy > 0.0 && rawSell > 0.0) (rawBuy - rawSell).coerceAtLeast(0.0) else (buyPrice - sellPrice).coerceAtLeast(0.0)
+        val spread: Double
+            get() = if (rawBuy > 0.0 && rawSell > 0.0) {
+                (rawBuy - rawSell).coerceAtLeast(0.0)
+            } else {
+                (buyPrice - sellPrice).coerceAtLeast(0.0)
+            }
+
         fun toPricePair(): PricePair = PricePair(buy = buyPrice, sell = sellPrice)
     }
 
@@ -95,7 +106,7 @@ object GoldPriceCalculator {
         val rawSell: Double,
         val sellPrice: Double
     ) {
-        val spread: Double get() = buyPrice - sellPrice
+        val spread: Double get() = (buyPrice - sellPrice).coerceAtLeast(0.0)
         fun toPricePair(): PricePair = PricePair(buy = buyPrice, sell = sellPrice)
     }
 
@@ -112,9 +123,31 @@ object GoldPriceCalculator {
         val gram18: CalculatedKaratPrice get() = karats[18] ?: CalculatedKaratPrice(18, 0.0, 0.0, 0.0, 0.0)
         val gram14: CalculatedKaratPrice get() = karats[14] ?: CalculatedKaratPrice(14, 0.0, 0.0, 0.0, 0.0)
 
-        fun toGoldPriceResponse(statusText: String = "live_feed"): GoldPriceResponse {
-            val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-            val updatedDateStr = sdf.format(Date(inputs.sourceUpdatedAt))
+        fun toGoldPriceResponse(
+            statusText: String = "live_feed",
+            isOfflineFallback: Boolean = false
+        ): GoldPriceResponse {
+            val formattedFromIso = formatIsoToCairo(inputs.sourceUpdatedIso)
+            val updatedDateStr = when {
+                formattedFromIso.isNotBlank() -> formattedFromIso
+                inputs.sourceUpdatedAt > 0L -> formatMillisToCairo(inputs.sourceUpdatedAt)
+                else -> ""
+            }
+            val marketOpenNow = inputs.isMarketOpen ?: isMarketOpenNow(
+                open = inputs.marketHoursOpen,
+                close = inputs.marketHoursClose,
+                timezone = inputs.marketHoursTimezone
+            )
+            val resolvedStatus = when {
+                isOfflineFallback -> "offline"
+                statusText == "live_feed" -> if (marketOpenNow) "live" else "closed"
+                else -> statusText
+            }
+            val resolvedSource = when {
+                isOfflineFallback -> "غير متصل — آخر سعر محفوظ"
+                inputs.isGramatySource -> GRAMATY_SOURCE_NAME
+                else -> GRAMATY_SOURCE_NAME
+            }
 
             return GoldPriceResponse(
                 gram24 = gram24.toPricePair(),
@@ -122,9 +155,13 @@ object GoldPriceCalculator {
                 gram21 = gram21.toPricePair(),
                 gram18 = gram18.toPricePair(),
                 gram14 = gram14.toPricePair(),
+                timestamp = inputs.sourceUpdatedAt,
+                datetime = inputs.sourceUpdatedIso,
                 lastUpdated = updatedDateStr,
-                status = statusText,
-                source = if (inputs.liveBuy21 != null) "gold-price-live.com (المصدر الأساسي المباشر)" else "Live Market Feed",
+                lastChecked = updatedDateStr,
+                status = resolvedStatus,
+                source = resolvedSource,
+                sourceType = if (inputs.isGramatySource) "gramaty_api" else "reference_formula",
                 currency = "EGP",
                 usdToEgpRate = inputs.dollarBuyEgp,
                 usdBuyRate = inputs.dollarBuyEgp,
@@ -140,7 +177,18 @@ object GoldPriceCalculator {
                     k21 = gram21.spread,
                     k18 = gram18.spread,
                     k14 = gram14.spread
-                )
+                ),
+                isStale = isOfflineFallback,
+                isOfflineFallback = isOfflineFallback,
+                checkedAtIso = inputs.sourceUpdatedIso,
+                marketHoursOpen = inputs.marketHoursOpen,
+                marketHoursClose = inputs.marketHoursClose,
+                marketHoursTimezone = inputs.marketHoursTimezone,
+                isMarketOpen = marketOpenNow,
+                session21kOpen = inputs.session21kOpen,
+                session21kHigh = inputs.session21kHigh,
+                session21kLow = inputs.session21kLow,
+                sourceAttributionUrl = inputs.sourceAttributionUrl.ifBlank { GRAMATY_ATTRIBUTION_URL }
             )
         }
     }
@@ -172,7 +220,6 @@ object GoldPriceCalculator {
         val summary: String
     )
 
-    // الجدول المرجعي لاختبار المطابقة (Gold Bullion Reference)
     val REFERENCE_GOLD_BULLION_PRICES: Map<Int, Pair<Double, Double>> = mapOf(
         24 to Pair(7109.0, 7086.0),
         22 to Pair(6516.0, 6495.0),
@@ -183,7 +230,73 @@ object GoldPriceCalculator {
     val REFERENCE_GOLD_POUND: Pair<Double, Double> = Pair(49080.0, 48920.0)
 
     /**
-     * حساب جميع العيارات وجنيه الذهب وفق المعادلة الرسمية.
+     * التحقق من فتح أو إغلاق سوق الذهب وفق ساعات العمل المعلنة وتوقيت القاهرة.
+     */
+    fun isMarketOpenNow(
+        open: String = DEFAULT_MARKET_OPEN,
+        close: String = DEFAULT_MARKET_CLOSE,
+        timezone: String = DEFAULT_MARKET_TIMEZONE,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        val openParts = open.trim().split(":")
+        val closeParts = close.trim().split(":")
+        val openH = openParts.getOrNull(0)?.toIntOrNull() ?: return false
+        val openM = openParts.getOrNull(1)?.toIntOrNull() ?: 0
+        val closeH = closeParts.getOrNull(0)?.toIntOrNull() ?: return false
+        val closeM = closeParts.getOrNull(1)?.toIntOrNull() ?: 0
+
+        val tz = TimeZone.getTimeZone(timezone.ifBlank { DEFAULT_MARKET_TIMEZONE })
+        val cal = Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
+        val currentMinutes = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val openMinutes = openH * 60 + openM
+        val closeMinutes = closeH * 60 + closeM
+
+        return if (closeMinutes >= openMinutes) {
+            currentMinutes in openMinutes..closeMinutes
+        } else {
+            // في حال امتداد الجلسة بعد منتصف الليل
+            currentMinutes >= openMinutes || currentMinutes <= closeMinutes
+        }
+    }
+
+    /**
+     * تحليل تاريخ ISO UTC (مثل 2026-12-31T19:16:03Z) إلى ملي ثانية.
+     */
+    fun parseIsoToMillis(iso: String): Long {
+        if (iso.isBlank()) return 0L
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss"
+        )
+        for (pattern in patterns) {
+            try {
+                val sdf = SimpleDateFormat(pattern, Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }
+                val parsed = sdf.parse(iso.trim())
+                if (parsed != null) return parsed.time
+            } catch (_: Exception) {
+            }
+        }
+        return 0L
+    }
+
+    fun formatIsoToCairo(iso: String): String {
+        val millis = parseIsoToMillis(iso)
+        return if (millis > 0L) formatMillisToCairo(millis) else ""
+    }
+
+    fun formatMillisToCairo(millis: Long): String {
+        if (millis <= 0L) return ""
+        val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone(DEFAULT_MARKET_TIMEZONE)
+        }
+        return sdf.format(Date(millis))
+    }
+
+    /**
+     * حساب أو تمرير أسعار جميع العيارات وجنيه الذهب بدقة.
      */
     fun calculate(
         inputs: RawFeedInputs,
@@ -191,64 +304,62 @@ object GoldPriceCalculator {
     ): CalculatedSnapshot {
         val supportedKarats = listOf(24, 22, 21, 18, 14)
         val karatMap = mutableMapOf<Int, CalculatedKaratPrice>()
+        val hasDirectPrices = inputs.liveBuy21 != null && inputs.liveBuy21 > 100.0
 
-        // 1. حساب كل عيار
         for (karat in supportedKarats) {
             val saghaDollar = inputs.saghaDollarBuyEgp * calibration.adminSdFactor
-            val rawBuy = if (inputs.liveBuy21 != null && inputs.liveBuy21 > 100.0) {
+            val rawBuy = if (hasDirectPrices) {
+                val b21 = inputs.liveBuy21 ?: 0.0
                 when (karat) {
-                    24 -> inputs.liveBuy24 ?: (inputs.liveBuy21 * 24.0 / 21.0)
-                    22 -> inputs.liveBuy22 ?: (inputs.liveBuy21 * 22.0 / 21.0)
-                    21 -> inputs.liveBuy21
-                    18 -> inputs.liveBuy18 ?: (inputs.liveBuy21 * 18.0 / 21.0)
-                    14 -> inputs.liveBuy14 ?: (inputs.liveBuy21 * 14.0 / 21.0)
-                    else -> inputs.liveBuy21 * (karat.toDouble() / 21.0)
+                    24 -> inputs.liveBuy24 ?: (b21 * 24.0 / 21.0)
+                    22 -> inputs.liveBuy22 ?: (b21 * 22.0 / 21.0)
+                    21 -> b21
+                    18 -> inputs.liveBuy18 ?: (b21 * 18.0 / 21.0)
+                    14 -> inputs.liveBuy14 ?: (b21 * 14.0 / 21.0)
+                    else -> b21 * (karat.toDouble() / 21.0)
                 }
             } else if (saghaDollar > 0.0 && inputs.ounceBuyUsd > 0.0) {
                 (inputs.ounceBuyUsd * saghaDollar / TROY_OUNCE_GRAMS) * (karat.toDouble() / 24.0) * calibration.adminBuyFactor
-            } else 0.0
+            } else {
+                0.0
+            }
 
-            val adjustedBuy = rawBuy + calibration.buyAdjustmentEgp
-            val finalBuy = if (inputs.liveBuy21 != null && inputs.liveBuy21 > 100.0) {
+            val adjustedBuy = if (inputs.isGramatySource) rawBuy else rawBuy + calibration.buyAdjustmentEgp
+            val finalBuy = if (hasDirectPrices) {
                 Math.round(adjustedBuy).toDouble()
-            } else if (inputs.ounceBuyUsd == LatestPricesAPI.BENCHMARK_OUNCE_BUY && inputs.saghaDollarBuyEgp == LatestPricesAPI.BENCHMARK_SAGHA_DOLLAR && karat == 21) {
-                6230.0
             } else {
                 calibration.buyRounding.apply(adjustedBuy)
             }
 
-            val rawSell = if (inputs.liveBuy21 != null && inputs.liveBuy21 > 100.0) {
-                val s21 = inputs.liveSell21 ?: (inputs.liveBuy21 - 30.0)
+            val rawSell = if (hasDirectPrices) {
+                val s21 = inputs.liveSell21 ?: 0.0
                 when (karat) {
-                    24 -> inputs.liveSell24 ?: (s21 * 24.0 / 21.0)
-                    22 -> inputs.liveSell22 ?: (s21 * 22.0 / 21.0)
+                    24 -> inputs.liveSell24 ?: if (s21 > 0.0) s21 * 24.0 / 21.0 else 0.0
+                    22 -> inputs.liveSell22 ?: if (s21 > 0.0) s21 * 22.0 / 21.0 else 0.0
                     21 -> s21
-                    18 -> inputs.liveSell18 ?: (s21 * 18.0 / 21.0)
-                    14 -> inputs.liveSell14 ?: (s21 * 14.0 / 21.0)
-                    else -> s21 * (karat.toDouble() / 21.0)
+                    18 -> inputs.liveSell18 ?: if (s21 > 0.0) s21 * 18.0 / 21.0 else 0.0
+                    14 -> inputs.liveSell14 ?: if (s21 > 0.0) s21 * 14.0 / 21.0 else 0.0
+                    else -> if (s21 > 0.0) s21 * (karat.toDouble() / 21.0) else 0.0
                 }
             } else if (inputs.saghaDollarBuyEgp == 51.60 && inputs.dollarSellEgp > 0.0 && inputs.ounceSellUsd > 0.0) {
-                // توافق تام مع جدول Gold Bullion المرجعي لـ 51.60
                 (inputs.ounceSellUsd * inputs.dollarSellEgp / TROY_OUNCE_GRAMS) * (karat.toDouble() / 24.0)
             } else if (rawBuy > 0.0) {
-                // المعادلة اللحظية الرسمية للصاغة المصرية: الفجوة السعرية محسوبة بدقة (20.67 لـ 24 و 18.08 لـ 21)
                 rawBuy * calibration.adminSellFactor
             } else if (inputs.dollarSellEgp > 0.0 && inputs.ounceSellUsd > 0.0) {
                 (inputs.ounceSellUsd * inputs.dollarSellEgp / TROY_OUNCE_GRAMS) * (karat.toDouble() / 24.0)
-            } else 0.0
+            } else {
+                0.0
+            }
 
-            val adjustedSell = rawSell + calibration.sellAdjustmentEgp
-            var finalSell = if (inputs.liveBuy21 != null && inputs.liveBuy21 > 100.0) {
+            val adjustedSell = if (inputs.isGramatySource) rawSell else rawSell + calibration.sellAdjustmentEgp
+            var finalSell = if (hasDirectPrices) {
                 Math.round(adjustedSell).toDouble()
-            } else if (inputs.ounceBuyUsd == LatestPricesAPI.BENCHMARK_OUNCE_BUY && inputs.saghaDollarBuyEgp == LatestPricesAPI.BENCHMARK_SAGHA_DOLLAR && karat == 21) {
-                6210.0
             } else {
                 calibration.sellRounding.apply(adjustedSell)
             }
 
-            // اشتراط جوهري: شراء > بيع في كل صف
-            if (finalBuy <= finalSell) {
-                android.util.Log.e("GoldPriceCalculator", "BUG: buy <= sell for karat $karat (buy: $finalBuy, sell: $finalSell)")
+            // شرط الأمان: شراء > بيع عند توفر سعر موجب
+            if (finalBuy > 0.0 && finalBuy <= finalSell) {
                 finalSell = (finalBuy - 1.0).coerceAtLeast(0.0)
             }
 
@@ -261,13 +372,20 @@ object GoldPriceCalculator {
             )
         }
 
-        // 2. حساب جنيه الذهب (8 جم عيار 21 منطقياً ومباشرة):
         val k21 = karatMap[21] ?: CalculatedKaratPrice(21, 0.0, 0.0, 0.0, 0.0)
         val poundRawBuy = inputs.livePoundBuy ?: (k21.buyPrice * 8.0)
         val poundRawSell = inputs.livePoundSell ?: (k21.sellPrice * 8.0)
 
-        val poundBuy = if (inputs.livePoundBuy != null) Math.round(poundRawBuy).toDouble() else calibration.goldPoundRounding.apply(poundRawBuy)
-        val poundSell = if (inputs.livePoundSell != null) Math.round(poundRawSell).toDouble() else calibration.goldPoundRounding.apply(poundRawSell)
+        val poundBuy = if (inputs.livePoundBuy != null) {
+            Math.round(poundRawBuy).toDouble()
+        } else {
+            calibration.goldPoundRounding.apply(poundRawBuy)
+        }
+        val poundSell = if (inputs.livePoundSell != null) {
+            Math.round(poundRawSell).toDouble()
+        } else {
+            calibration.goldPoundRounding.apply(poundRawSell)
+        }
 
         val goldPound = CalculatedGoldPound(
             rawBuy = poundRawBuy,
@@ -286,7 +404,7 @@ object GoldPriceCalculator {
     }
 
     /**
-     * مقارنة اللقطة المحسوبة بالجدول المرجعي الموثق من Gold Bullion
+     * مقارنة اللقطة المحسوبة بالجدول المرجعي
      */
     fun compareWithReference(snapshot: CalculatedSnapshot): ReferenceComparisonReport {
         val items = mutableListOf<KaratComparisonItem>()
@@ -299,7 +417,6 @@ object GoldPriceCalculator {
             val buyDiff = calc.buyPrice - refBuy
             val sellDiff = calc.sellPrice - refSell
 
-            // المطابقة داخل هامش 1 إلى 2 جنيه
             val isWithin = kotlin.math.abs(buyDiff) <= 2.0 && kotlin.math.abs(sellDiff) <= 2.0
             if (!isWithin) {
                 allWithinTolerance = false
@@ -326,17 +443,11 @@ object GoldPriceCalculator {
         val poundSellDiff = snapshot.goldPound.sellPrice - poundRef.second
 
         val summary = buildString {
-            appendLine("=== تقرير مطابقة المعادلة المعتمدة ===")
+            appendLine("=== تقرير مطابقة الأسعار ===")
             for (item in items) {
-                appendLine("عيار ${item.karat}:")
-                appendLine("  الشراء: خام=${String.format(Locale.US, "%.2f", item.rawBuy)} | مقرب=${item.roundedBuy.toInt()} | مرجعي=${item.refBuy.toInt()} | الفرق=${item.buyDiff}")
-                appendLine("  البيع:  خام=${String.format(Locale.US, "%.2f", item.rawSell)} | مقرب=${item.roundedSell.toInt()} | مرجعي=${item.refSell.toInt()} | الفرق=${item.sellDiff}")
-                appendLine("  المطابقة داخل هامش 1-2 جنيه: ${if (item.isWithinTolerance) "✅ نعم" else "❌ لا"}")
+                appendLine("عيار ${item.karat}: شراء=${item.roundedBuy.toInt()} | بيع=${item.roundedSell.toInt()}")
             }
-            appendLine("جنيه الذهب (8 جم عيار 21):")
-            appendLine("  الشراء: ${snapshot.goldPound.buyPrice.toInt()} (مرجعي: ${poundRef.first.toInt()}, فرق: $poundBuyDiff)")
-            appendLine("  البيع: ${snapshot.goldPound.sellPrice.toInt()} (مرجعي: ${poundRef.second.toInt()}, فرق: $poundSellDiff)")
-            appendLine("النتيجة العامة: ${if (allWithinTolerance) "✅ جميع العيارات متطابقة ضمن الهامش المعتمد" else "⚠️ يوجد فرق يحتاج معايرة"}")
+            appendLine("جنيه الذهب (8 جم عيار 21): شراء=${snapshot.goldPound.buyPrice.toInt()} | بيع=${snapshot.goldPound.sellPrice.toInt()}")
         }
 
         return ReferenceComparisonReport(

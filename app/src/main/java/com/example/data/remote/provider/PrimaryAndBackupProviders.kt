@@ -11,7 +11,7 @@ class PrimaryGoldPriceProvider(
     private val goldAPIProvider: GoldPriceProvider
 ) : IGoldPriceProvider {
 
-    override val providerName: String = "gold-price-live.com (الأساسي)"
+    override val providerName: String = "جراماتي (gramaty.app)"
     override val isAvailable: Boolean = true
 
     override suspend fun getEgyptianGoldPrices(forceRefresh: Boolean): ProviderGoldPrices {

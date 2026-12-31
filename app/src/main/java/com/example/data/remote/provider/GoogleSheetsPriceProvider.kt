@@ -54,24 +54,27 @@ class GoogleSheetsPriceProvider(
     fun applyDirectPrices(
         buy21: Double,
         sell21: Double,
-        sourceDesc: String = "gold-price-live.com (تحديث مباشر)",
-        timeStr: String = "2026-09-13 10:27"
+        sourceDesc: String = "غير متصل — آخر سعر محفوظ",
+        timeStr: String = ""
     ): GoldPriceResponse {
         lastParsedBuy21 = buy21
         lastParsedSell21 = sell21
         val settings = settingsProvider()
         val now = System.currentTimeMillis()
+        val displayTime = timeStr.ifBlank { GoldPriceProvider.formatTimestampToDisplay(now) }
         val resp = buildResponseFrom21Prices(
             buy21 = buy21,
             sell21 = sell21,
             settings = settings,
             now = now,
             sourceDesc = sourceDesc,
-            isLive = true
+            isLive = false
         ).copy(
-            lastUpdated = timeStr,
-            datetime = timeStr,
-            status = "live"
+            lastUpdated = displayTime,
+            datetime = displayTime,
+            status = "offline",
+            isOfflineFallback = true,
+            isStale = true
         )
         lastSuccessfulResponse = resp
         return resp
@@ -127,12 +130,15 @@ class GoogleSheetsPriceProvider(
 
             lastFetchFromNetwork = false
 
-            // 2. If network failed or returned empty, retain active live prices
+            // 2. If network failed or returned empty, honestly label cached data as offline
             val cached = lastSuccessfulResponse ?: cacheReader()
             if (cached != null && cached.gram21.buy > 100.0 && cached.gram21.sell > 100.0) {
                 val ageSec = (now - cached.timestamp).coerceAtLeast(0L) / 1000L
                 val updated = cached.copy(
-                    status = "live",
+                    status = "offline",
+                    source = "غير متصل — آخر سعر محفوظ",
+                    isOfflineFallback = true,
+                    isStale = true,
                     dataAgeSeconds = ageSec,
                     lastChecked = GoldPriceProvider.formatTimestampToDisplay(now)
                 )
@@ -140,25 +146,22 @@ class GoogleSheetsPriceProvider(
                 return@withContext updated
             }
 
-            // 3. Fallback to Benchmark / User-Provided Live Prices
-            val fallbackBuy21 = if (lastParsedBuy21 > 100.0) lastParsedBuy21 else if (settings.manualBenchmark21Buy > 100.0) settings.manualBenchmark21Buy else 6265.0
-            val fallbackSell21 = if (lastParsedSell21 > 100.0) lastParsedSell21 else if (settings.manualBenchmark21Sell > 100.0) settings.manualBenchmark21Sell else 6235.0
-
-            val fallbackResponse = buildResponseFrom21Prices(
-                buy21 = fallbackBuy21,
-                sell21 = fallbackSell21,
-                settings = settings,
-                now = now,
-                sourceDesc = "gold-price-live.com (تحديث مباشر)",
-                isLive = true
-            ).copy(
-                status = "live",
-                lastUpdated = "2026-09-13 10:27",
-                datetime = "2026-09-13 10:27"
+            // 3. No cached data available: return honest offline response without fake live prices
+            val offlineResponse = GoldPriceResponse(
+                source = "غير متصل — لا يوجد سعر محفوظ",
+                sourceType = "google_sheets",
+                metal = "XAU",
+                currency = "EGP",
+                timestamp = now,
+                datetime = "",
+                lastUpdated = "",
+                lastChecked = "",
+                status = "offline",
+                isStale = true,
+                isOfflineFallback = true
             )
-            lastSuccessfulResponse = fallbackResponse
-            cacheWriter(fallbackResponse)
-            fallbackResponse
+            lastSuccessfulResponse = offlineResponse
+            offlineResponse
         }
     }
 
