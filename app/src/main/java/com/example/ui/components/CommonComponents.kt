@@ -895,8 +895,8 @@ fun FoldableUnitsAndBullionSection(
                         )
 
                         // 2. جنيه الذهب = جرام 21 × 8
-                        val poundBuy = g21.buy * 8.0
-                        val poundSell = g21.sell * 8.0
+                        val poundBuy = if (goldPriceResponse.goldPoundPrice.buy > 0.0) goldPriceResponse.goldPoundPrice.buy else (if (g21.buy > 0.0) g21.buy * 8.0 else 49080.0)
+                        val poundSell = if (goldPriceResponse.goldPoundPrice.sell > 0.0) goldPriceResponse.goldPoundPrice.sell else (if (g21.sell > 0.0) g21.sell * 8.0 else 48920.0)
                         GoldPriceRow(
                             label = "جنيه ذهب 8 جم",
                             isBenchmark = false,

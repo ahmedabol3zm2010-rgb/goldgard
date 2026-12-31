@@ -818,6 +818,27 @@ fun SettingsScreen(
                             )
                         }
 
+                        // قيمة الجنيه الذهب
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "جنيه الذهب (8 جم عيار 21):",
+                                fontSize = 12.5.sp,
+                                color = TextDark
+                            )
+                            val pBuy = if (goldPriceResponse.goldPoundPrice.buy > 0) goldPriceResponse.goldPoundPrice.buy else 49080.0
+                            val pSell = if (goldPriceResponse.goldPoundPrice.sell > 0) goldPriceResponse.goldPoundPrice.sell else 48920.0
+                            Text(
+                                text = "شراء ${com.example.util.GoldPriceFormatter.formatWithGrouping(pBuy)} — بيع ${com.example.util.GoldPriceFormatter.formatWithGrouping(pSell)} ج.م",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GoldAccent
+                            )
+                        }
+
                         // 2. دولار الصاغة
                         Row(
                             modifier = Modifier.fillMaxWidth(),

@@ -180,7 +180,7 @@ object GoldPriceCalculator {
         18 to Pair(5331.0, 5314.0),
         14 to Pair(4147.0, 4133.0)
     )
-    val REFERENCE_GOLD_POUND: Pair<Double, Double> = Pair(49840.0, 49680.0)
+    val REFERENCE_GOLD_POUND: Pair<Double, Double> = Pair(49080.0, 48920.0)
 
     /**
      * حساب جميع العيارات وجنيه الذهب وفق المعادلة الرسمية.

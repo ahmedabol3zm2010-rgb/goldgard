@@ -183,8 +183,8 @@ class LatestPricesAPI(private val context: Context) {
             liveSell18 = 5185.0,
             liveBuy14 = 4053.0,
             liveSell14 = 4034.0,
-            livePoundBuy = 48640.0,
-            livePoundSell = 48408.0
+            livePoundBuy = 49080.0,
+            livePoundSell = 48920.0
         )
     }
 

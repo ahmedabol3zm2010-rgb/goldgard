@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -140,32 +141,46 @@ fun ZakatScreen(
             )
         }
 
-        // بطاقة النصاب الشرعي بالأبيض والذهبي بشكل أفقي واسع
+        // بطاقة النصاب الشرعي: قيمة 85 جرام عيار 24 تظهر أول حاجة بشكل أفقي صريح
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("zakat_nisab_card"),
                 colors = CardDefaults.cardColors(containerColor = GoldTheme.colors.surface),
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, GoldTheme.colors.goldPrimary.copy(alpha = 0.5f))
+                border = BorderStroke(1.2.dp, GoldTheme.colors.goldPrimary.copy(alpha = 0.6f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "النصاب الشرعي: 85 جرام عيار 24",
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        fontSize = 13.5.sp
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        Text(text = "⚖️", fontSize = 16.sp)
+                        Text(
+                            text = "قيمة 85 جرام عيار 24 (النصاب):",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                     Text(
                         text = "${GoldPriceFormatter.formatWithGrouping(zakatResult.nisabEgpValue)} ج.م",
                         fontWeight = FontWeight.Black,
                         color = GoldTheme.colors.goldPrimary,
-                        fontSize = 14.5.sp
+                        fontSize = 14.5.sp,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -645,6 +660,132 @@ fun ZakatScreen(
                     Text("🔄 مسح", color = GoldTheme.colors.textSecondary, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                 }
             }
+        }
+
+        // توضيح الحكم الشرعي وضوابط زكاة الذهب في الشريعة الإسلامية - آخر حاجة تحت خالص
+        item {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 20.dp)
+                    .testTag("zakat_sharia_rules_card"),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = GoldTheme.colors.surface),
+                border = BorderStroke(1.dp, GoldTheme.colors.goldPrimary.copy(alpha = 0.5f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(text = "📜", fontSize = 18.sp)
+                        Text(
+                            text = "أحكام وضوابط زكاة الذهب في الشريعة الإسلامية",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = GoldTheme.colors.goldPrimary
+                        )
+                    }
+
+                    HorizontalDivider(color = GoldTheme.colors.borderColor.copy(alpha = 0.6f))
+
+                    // 1. الأصل والوجوب
+                    ZakatRulingItem(
+                        number = "١",
+                        title = "الأصل الشرعي والوجوب:",
+                        description = "زكاة الذهب ركن من أركان الإسلام الخمسة وفريضة محكمة، لقوله تعالى: ﴿وَالَّذِينَ يَكْنِزُونَ الذَّهَبَ وَالْفِضَّةَ وَلَا يُنفِقُونَهَا فِي سَبِيلِ اللَّهِ فَبَشِّرْهُم بِعَذَابٍ أَلِيمٍ﴾."
+                    )
+
+                    // 2. النصاب الشرعي
+                    ZakatRulingItem(
+                        number = "٢",
+                        title = "النِّصاب الشرعي (85 جرام ذهب خالص عيار 24):",
+                        description = "نصاب الذهب الشرعي هو 85 جراماً من الذهب الخالص عيار 24، وما يعادله من العيارات الأخرى نقاءً: 97.14 جم عيار 21، و 113.33 جم عيار 18. والذهب الأقل من النصاب معفي من الزكاة."
+                    )
+
+                    // 3. شرط حولان الحول
+                    ZakatRulingItem(
+                        number = "٣",
+                        title = "شرط حولان الحَوْل (مرور عام هجري كامل):",
+                        description = "يُشترط لوجوب الزكاة أن يمضي على ملكية النصاب عام هجري كامل (354 يوماً) دون أن ينقص عن النصاب أثناء الحول."
+                    )
+
+                    // 4. المقدار الواجب إخراجه
+                    ZakatRulingItem(
+                        number = "٤",
+                        title = "المقدار الواجب إخراجه (ربع العُشر 2.5%):",
+                        description = "المقدار الواجب إخراجه شرعاً هو 2.5% (ربع العُشر) من إجمالي القيمة النقدية للذهب بسعر السوق وقت وجوب الزكاة، أو إخراج 2.5% من وزن الذهب عيناً."
+                    )
+
+                    // 5. حلي الزينة المباحة للمرأة
+                    ZakatRulingItem(
+                        number = "٥",
+                        title = "حكم حُلي المرأة المعدّ للزينة الشخصية المباحة:",
+                        description = "ذهب جمهور الفقهاء (المالكية والشافعية والحنابلة) إلى عدم وجوب الزكاة في حُلي المرأة المتخذ للزينة المعتادة لعدم قصد النماء. بينما أوجبها السادة الحنفية، ولذلك يُستحب إخراجها تورعاً واحتياطاً خروجاً من الخلاف."
+                    )
+
+                    // 6. السبائك والجنيهات والادخار
+                    ZakatRulingItem(
+                        number = "٦",
+                        title = "السبائك والجنيهات والذهب المدخر:",
+                        description = "تجب فيه الزكاة إجماعاً عند كافة علماء المسلمين متى بلغ النصاب وحال عليه الحول؛ لأنه مال نامٍ ومعدّ لحفظ القيمة والاستثمار."
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZakatRulingItem(
+    number: String,
+    title: String,
+    description: String,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(GoldTheme.colors.goldPrimary.copy(alpha = 0.15f))
+                .border(0.8.dp, GoldTheme.colors.goldPrimary.copy(alpha = 0.4f), RoundedCornerShape(6.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = number,
+                color = GoldTheme.colors.goldPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.5.sp
+            )
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                fontWeight = FontWeight.Bold,
+                color = GoldTheme.colors.textPrimary,
+                fontSize = 12.sp
+            )
+            Text(
+                text = description,
+                color = GoldTheme.colors.textSecondary,
+                fontSize = 11.sp,
+                lineHeight = 16.sp
+            )
         }
     }
 }
